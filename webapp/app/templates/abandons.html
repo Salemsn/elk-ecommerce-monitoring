@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Abandons de panier{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+  <div>
+    <div class="lm-crumb">Accueil / Abandons de panier</div>
+    <h1 class="lm-page-title">Analyse des abandons de panier</h1>
+    <div class="text-muted small">Quand, sur quels produits et combien les clients abandonnent-ils leur panier ? (US12)</div>
+  </div>
+  <select class="form-select" id="days" style="width:auto">
+    <option value="7">7 derniers jours</option><option value="30" selected>30 derniers jours</option>
+    <option value="90">90 derniers jours</option><option value="365">12 derniers mois</option>
+  </select>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#EB5757"><i class="bi bi-cart-x icon"></i>
+    <div class="label">Taux d'abandon</div><div class="value" id="k-rate">—</div><div class="hint" id="k-rate-hint">&nbsp;</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#9B1C1C"><i class="bi bi-cash-coin icon"></i>
+    <div class="label">Chiffre d'affaires perdu</div><div class="value" id="k-lost">—</div><div class="hint">valeur des paniers abandonnés</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#F2994A"><i class="bi bi-basket icon"></i>
+    <div class="label">Panier abandonné moyen</div><div class="value" id="k-avg">—</div><div class="hint">&nbsp;</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#2F80ED"><i class="bi bi-clock icon"></i>
+    <div class="label">Heure de pointe des abandons</div><div class="value" id="k-peak">—</div><div class="hint" id="k-peak-hint">&nbsp;</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-7"><div class="lm-card h-100">
+    <h2 class="card-title">Abandons et taux d'abandon par jour</h2>
+    <div class="chart-box"><canvas id="by-day"></canvas></div>
+  </div></div>
+  <div class="col-xl-5"><div class="lm-card h-100">
+    <h2 class="card-title">Abandons par heure de la journée</h2>
+    <div class="chart-box"><canvas id="by-hour"></canvas></div>
+  </div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-8"><div class="lm-card p-0 h-100">
+    <div class="px-3 py-2 border-bottom"><h2 class="card-title m-0">Produits les plus abandonnés <span class="text-muted fw-normal small">(classés par valeur perdue)</span></h2></div>
+    <div class="table-responsive"><table class="table lm-table mb-0">
+      <thead><tr><th>Produit</th><th class="text-end">Ajouts au panier</th><th class="text-end">Abandons</th><th>Taux d'abandon</th><th class="text-end">Valeur perdue</th><th></th></tr></thead>
+      <tbody id="products"><tr><td colspan="6" class="lm-empty">Chargement…</td></tr></tbody>
+    </table></div>
+  </div></div>
+  <div class="col-xl-4"><div class="lm-card h-100">
+    <h2 class="card-title">Abandons par pays</h2>
+    <div class="chart-box"><canvas id="countries"></canvas></div>
+  </div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const charts = {};
+function draw(id, config) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart(document.getElementById(id), config); }
+
+async function load() {
+  const days = document.getElementById("days").value;
+  const r = await LM.api("/api/v1/stats/abandonment?days=" + days);
+  document.getElementById("k-rate").textContent = LM.num(r.abandonment_rate, 1) + " %";
+  document.getElementById("k-rate-hint").textContent = `${LM.num(r.abandons)} abandons sur ${LM.num(r.adds_to_cart)} ajouts au panier`;
+  document.getElementById("k-lost").textContent = LM.num(r.lost_revenue, 0) + " TND";
+  document.getElementById("k-avg").textContent = LM.num(r.average_abandoned_cart, 2) + " TND";
+  document.getElementById("k-peak").textContent = r.peak_hour === null ? "—" : `${r.peak_hour} h – ${r.peak_hour + 1} h`;
+  document.getElementById("k-peak-hint").textContent = r.peak_hour === null ? "" : `${LM.num(r.by_hour[r.peak_hour])} abandons à cette heure`;
+
+  draw("by-day", { type: "bar",
+    data: { labels: r.by_day.map(d => new Date(d.date + "T00:00:00").toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })),
+      datasets: [
+        { type: "bar", label: "Abandons", data: r.by_day.map(d => d.abandons), backgroundColor: "rgba(235,87,87,.7)", borderRadius: 3 },
+        { type: "line", label: "Taux d'abandon (%)", data: r.by_day.map(d => d.rate), borderColor: LM.colors.navy, backgroundColor: LM.colors.navy,
+          pointRadius: 0, tension: .3, yAxisID: "y1" }] },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      scales: { y: { beginAtZero: true }, y1: { beginAtZero: true, max: 100, position: "right", grid: { drawOnChartArea: false } } } } });
+
+  const max = Math.max(...r.by_hour);
+  draw("by-hour", { type: "bar",
+    data: { labels: [...Array(24).keys()].map(h => h + " h"),
+      datasets: [{ label: "Abandons", data: r.by_hour, borderRadius: 3,
+                   backgroundColor: r.by_hour.map(v => v === max && max > 0 ? LM.colors.critical : "rgba(242,153,74,.8)") }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } } });
+
+  draw("countries", { type: "doughnut",
+    data: { labels: r.countries.map(c => c.key), datasets: [{ data: r.countries.map(c => c.count), backgroundColor: LM.colors.palette }] },
+    options: { maintainAspectRatio: false, cutout: "58%", plugins: { legend: { position: "bottom" } } } });
+
+  const since = new Date(Date.now() - days * 86400000).toISOString();
+  document.getElementById("products").innerHTML = r.products.length ? r.products.map(p => `
+    <tr>
+      <td class="fw-semibold">${LM.esc(p.product)}</td>
+      <td class="text-end">${LM.num(p.adds)}</td>
+      <td class="text-end">${LM.num(p.abandons)}</td>
+      <td style="min-width:140px"><div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" style="height:6px">
+        <div class="progress-bar" style="width:${Math.min(p.rate, 100)}%;background:${p.rate >= 70 ? LM.colors.danger : LM.colors.warn}"></div></div>
+        <span class="small">${LM.num(p.rate, 1)} %</span></div></td>
+      <td class="text-end text-nowrap"><b>${LM.num(p.lost, 0)} TND</b></td>
+      <td><a class="btn btn-sm btn-outline-primary" title="Voir les logs" href="/logs?${new URLSearchParams([["q", `"${p.product}"`], ["event_type", "cart_abandoned"], ["date_from", since]])}"><i class="bi bi-search"></i></a></td>
+    </tr>`).join("") : '<tr><td colspan="6" class="lm-empty">Aucun abandon sur la période</td></tr>';
+}
+document.getElementById("days").addEventListener("change", () => load().catch(e => LM.toast(e.message, "danger")));
+load().catch(e => LM.toast(e.message, "danger"));
+</script>
+{% endblock %}

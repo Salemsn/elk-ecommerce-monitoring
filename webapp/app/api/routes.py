@@ -8,12 +8,16 @@ from flask_login import current_user, login_user, logout_user
 from flask_smorest import Blueprint, abort
 
 from ..security import admin_required, login_required_api
+from ..services import alerts as alerts_svc
+from ..services import anomalies as anomalies_svc
 from ..services import files as files_svc
 from ..services import search as search_svc
 from ..services import stats as stats_svc
 from ..services import users as users_svc
 from ..services.cache import invalidate
-from .schemas import (BreakdownSchema, BusinessQuerySchema, BusinessSchema, FileListQuerySchema, FilePageSchema, FileSchema, HistorySchema,
+from .schemas import (AbandonmentSchema, AlertListSchema, AlertQuerySchema, AlertRuleCreateSchema, AlertRuleSchema,
+                      AlertRuleUpdateSchema, AlertSchema, AnomalyQuerySchema, AnomalyResultSchema, CheckReportSchema,
+                      ErrorsQuerySchema, ErrorsSchema, RuleTestSchema, BreakdownSchema, BusinessQuerySchema, BusinessSchema, FileListQuerySchema, FilePageSchema, FileSchema, HistorySchema,
                       LogPageSchema, LogQuerySchema, LogSchema, LoginSchema, SummarySchema, TimelineQuerySchema,
                       TimelineSchema, UploadQuerySchema, UploadSchema, UserCreateSchema, UserSchema,
                       UserUpdateSchema)
@@ -31,6 +35,8 @@ stats_blp = Blueprint("Statistiques", __name__, url_prefix=f"{PREFIX}/stats",
                       description="Indicateurs et agrégations (US06, US07)")
 users_blp = Blueprint("Utilisateurs", __name__, url_prefix=f"{PREFIX}/users",
                       description="Gestion des comptes clients (US02) — admin")
+alerts_blp = Blueprint("Alertes", __name__, url_prefix=f"{PREFIX}/alerts",
+                       description="Règles d'alerte, alertes déclenchées et acquittement (US08, module G) — admin")
 history_blp = Blueprint("Historique", __name__, url_prefix=f"{PREFIX}/search-history",
                         description="Historique des recherches de l'utilisateur connecté")
 
@@ -211,6 +217,138 @@ class Business(MethodView):
         return {**data, "cached": from_cache}
 
 
+@stats_blp.route("/errors")
+class FrequentErrors(MethodView):
+    @login_required_api
+    @stats_blp.arguments(ErrorsQuerySchema, location="query")
+    @stats_blp.response(200, ErrorsSchema)
+    def get(self, params):
+        """Erreurs les plus fréquentes et leur tendance par rapport à la période précédente (US07)"""
+        data, from_cache = stats_svc.frequent_errors(current_user, params["days"])
+        return {**data, "cached": from_cache}
+
+
+@stats_blp.route("/abandonment")
+class Abandonment(MethodView):
+    @login_required_api
+    @stats_blp.arguments(BusinessQuerySchema, location="query")
+    @stats_blp.response(200, AbandonmentSchema)
+    def get(self, params):
+        """Analyse des abandons de panier : taux, valeur perdue, produits, heures, pays (US12)"""
+        data, from_cache = stats_svc.abandonment(current_user, params["days"])
+        return {**data, "cached": from_cache}
+
+
+@stats_blp.route("/anomalies")
+class Anomalies(MethodView):
+    @admin_required
+    @stats_blp.arguments(AnomalyQuerySchema, location="query")
+    @stats_blp.response(200, AnomalyResultSchema)
+    def get(self, params):
+        """Détection des pics anormaux d'erreurs (médiane et MAD glissantes) — module I"""
+        return anomalies_svc.detect(params["days"], params["interval"], params["sensitivity"],
+                                    params["min_count"], service=params.get("service"))
+
+
+# =============================== Alertes ===============================
+def _alert_error(exc):
+    abort(exc.status, message=str(exc))
+
+
+@alerts_blp.route("")
+class Alerts(MethodView):
+    @admin_required
+    @alerts_blp.arguments(AlertQuerySchema, location="query")
+    @alerts_blp.response(200, AlertListSchema)
+    def get(self, params):
+        """Alertes déclenchées (les plus récentes d'abord)"""
+        return {"open": alerts_svc.open_count(),
+                "alerts": alerts_svc.list_alerts(params["status"], params.get("severity"))}
+
+
+@alerts_blp.route("/check")
+class AlertsCheck(MethodView):
+    @admin_required
+    @alerts_blp.response(200, CheckReportSchema)
+    def post(self):
+        """Évaluer toutes les règles maintenant (le worker le fait automatiquement chaque minute)"""
+        report = alerts_svc.check_rules()
+        return {"checked": len(report), "triggered": sum(r["status"] == "triggered" for r in report), "report": report}
+
+
+@alerts_blp.route("/<string:alert_id>/ack")
+class AlertAck(MethodView):
+    @admin_required
+    @alerts_blp.response(200, AlertSchema)
+    def post(self, alert_id):
+        """Acquitter une alerte (« je l'ai vue »)"""
+        try:
+            return alerts_svc.acknowledge(alert_id, current_user)
+        except alerts_svc.AlertError as exc:
+            _alert_error(exc)
+
+
+@alerts_blp.route("/ack-all")
+class AlertAckAll(MethodView):
+    @admin_required
+    def post(self):
+        """Acquitter toutes les alertes ouvertes"""
+        return {"acknowledged": alerts_svc.acknowledge_all(current_user)}
+
+
+@alerts_blp.route("/rules")
+class AlertRules(MethodView):
+    @admin_required
+    @alerts_blp.response(200, AlertRuleSchema(many=True))
+    def get(self):
+        """Lister les règles d'alerte"""
+        return alerts_svc.list_rules()
+
+    @admin_required
+    @alerts_blp.arguments(AlertRuleCreateSchema)
+    @alerts_blp.response(201, AlertRuleSchema)
+    def post(self, data):
+        """Créer une règle (seuil ou anomalie)"""
+        try:
+            return alerts_svc.create_rule(data)
+        except alerts_svc.AlertError as exc:
+            _alert_error(exc)
+
+
+@alerts_blp.route("/rules/<string:rule_id>")
+class AlertRuleDetail(MethodView):
+    @admin_required
+    @alerts_blp.arguments(AlertRuleUpdateSchema)
+    @alerts_blp.response(200, AlertRuleSchema)
+    def patch(self, data, rule_id):
+        """Modifier, activer ou désactiver une règle"""
+        try:
+            return alerts_svc.update_rule(rule_id, data)
+        except alerts_svc.AlertError as exc:
+            _alert_error(exc)
+
+    @admin_required
+    @alerts_blp.response(204)
+    def delete(self, rule_id):
+        """Supprimer une règle"""
+        try:
+            alerts_svc.delete_rule(rule_id)
+        except alerts_svc.AlertError as exc:
+            _alert_error(exc)
+
+
+@alerts_blp.route("/rules/<string:rule_id>/test")
+class AlertRuleTest(MethodView):
+    @admin_required
+    @alerts_blp.response(200, RuleTestSchema)
+    def post(self, rule_id):
+        """Tester une règle maintenant, sans enregistrer d'alerte ni notifier"""
+        try:
+            return alerts_svc.evaluate(alerts_svc.get_rule(rule_id))
+        except alerts_svc.AlertError as exc:
+            _alert_error(exc)
+
+
 # =============================== Utilisateurs ===============================
 @users_blp.route("")
 class Users(MethodView):
@@ -255,4 +393,4 @@ class History(MethodView):
         return search_svc.list_history(current_user)
 
 
-ALL_BLUEPRINTS = [auth_blp, logs_blp, files_blp, stats_blp, users_blp, history_blp]
+ALL_BLUEPRINTS = [auth_blp, logs_blp, files_blp, stats_blp, alerts_blp, users_blp, history_blp]

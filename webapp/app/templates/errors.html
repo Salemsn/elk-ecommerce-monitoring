@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Erreurs fréquentes{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+  <div>
+    <div class="lm-crumb">Accueil / Administration / Erreurs fréquentes</div>
+    <h1 class="lm-page-title">Erreurs fréquentes</h1>
+    <div class="text-muted small">Les erreurs (ERROR + CRITICAL) qui reviennent le plus souvent, et leur évolution par rapport à la période précédente (US07).</div>
+  </div>
+  <select class="form-select" id="days" style="width:auto">
+    <option value="1">Dernières 24 heures</option><option value="7" selected>7 derniers jours</option><option value="30">30 derniers jours</option>
+  </select>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#EB5757"><i class="bi bi-bug icon"></i>
+    <div class="label">Erreurs sur la période</div><div class="value" id="k-total">—</div><div class="hint" id="k-trend">&nbsp;</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#9B1C1C"><i class="bi bi-trophy icon"></i>
+    <div class="label">Erreur n° 1</div><div class="value fs-5 text-truncate" id="k-top" style="line-height:1.9">—</div><div class="hint" id="k-top-hint">&nbsp;</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#F2994A"><i class="bi bi-hdd-stack icon"></i>
+    <div class="label">Service le plus touché</div><div class="value" id="k-service">—</div><div class="hint" id="k-service-hint">&nbsp;</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#2F80ED"><i class="bi bi-list-ol icon"></i>
+    <div class="label">Types d'erreurs distincts</div><div class="value" id="k-types">—</div><div class="hint">messages différents (Top 15)</div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-12"><div class="lm-card p-0">
+    <div class="px-3 py-2 border-bottom"><h2 class="card-title m-0">Classement des erreurs</h2></div>
+    <div class="table-responsive"><table class="table lm-table table-hover mb-0">
+      <thead><tr><th>#</th><th>Message d'erreur</th><th class="text-end">Nombre</th><th>Part</th><th>Évolution</th><th>Par jour</th><th>Services</th><th>Dernière fois</th><th></th></tr></thead>
+      <tbody id="errors"><tr><td colspan="9" class="lm-empty">Chargement…</td></tr></tbody>
+    </table></div>
+  </div></div>
+  <div class="col-12"><div class="lm-card">
+    <h2 class="card-title">Erreurs par service</h2>
+    <div style="height:220px"><canvas id="services"></canvas></div>
+    <div class="small text-muted mt-3"><i class="bi bi-lightbulb"></i> L'évolution compare la période choisie à la période précédente de même durée. Une erreur marquée <span class="trend-up">▲</span> s'aggrave : à traiter en priorité.</div>
+  </div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let chart;
+function spark(values) {
+  const max = Math.max(1, ...values);
+  return `<span class="spark" title="${values.join(" · ")}">${values.map(v => `<span style="height:${Math.max(2, 22 * v / max)}px"></span>`).join("")}</span>`;
+}
+function trend(t) {
+  if (t === null || t === undefined) return '<span class="chip">nouveau</span>';
+  if (t > 0) return `<span class="trend-up">▲ +${LM.num(t, 0)} %</span>`;
+  if (t < 0) return `<span class="trend-down">▼ ${LM.num(t, 0)} %</span>`;
+  return '<span class="text-muted">=</span>';
+}
+async function load() {
+  const days = document.getElementById("days").value;
+  const r = await LM.api("/api/v1/stats/errors?days=" + days);
+  document.getElementById("k-total").textContent = LM.num(r.total_errors);
+  const delta = r.previous_total ? 100 * (r.total_errors - r.previous_total) / r.previous_total : null;
+  document.getElementById("k-trend").innerHTML = delta === null ? "pas de période précédente" : `${trend(delta)} vs période précédente`;
+  const top = r.errors[0];
+  document.getElementById("k-top").textContent = top ? top.message : "—";
+  document.getElementById("k-top").title = top ? top.message : "";
+  document.getElementById("k-top-hint").textContent = top ? `${LM.num(top.count)} fois (${LM.num(top.share, 1)} % des erreurs)` : "";
+  const sv = r.by_service[0];
+  document.getElementById("k-service").textContent = sv ? sv.key : "—";
+  document.getElementById("k-service-hint").textContent = sv ? `${LM.num(sv.count)} erreurs` : "";
+  document.getElementById("k-types").textContent = r.errors.length;
+  const since = new Date(Date.now() - days * 86400000).toISOString();
+  document.getElementById("errors").innerHTML = r.errors.length ? r.errors.map((e, i) => `
+    <tr>
+      <td class="text-muted">${i + 1}</td>
+      <td class="msg fw-semibold" title="${LM.esc(e.message)}">${LM.esc(e.message)}${e.critical ? ` <span class="lv lv-CRITICAL">${e.critical} crit.</span>` : ""}</td>
+      <td class="text-end"><b>${LM.num(e.count)}</b></td>
+      <td style="min-width:90px"><div class="progress" style="height:6px"><div class="progress-bar bg-danger" style="width:${e.share}%"></div></div><span class="small text-muted">${LM.num(e.share, 1)} %</span></td>
+      <td class="text-nowrap">${trend(e.trend)}</td>
+      <td>${spark(e.per_day)}</td>
+      <td>${e.services.map(s => `<span class="chip">${LM.esc(s)}</span>`).join(" ")}</td>
+      <td class="text-nowrap small">${LM.date(e.last_seen, false)}</td>
+      <td><a class="btn btn-sm btn-outline-primary" title="Voir les logs" href="/logs?${new URLSearchParams([["q", `"${e.message}"`], ["level", "ERROR"], ["level", "CRITICAL"], ["date_from", since]])}"><i class="bi bi-search"></i></a></td>
+    </tr>`).join("") : '<tr><td colspan="9" class="lm-empty">Aucune erreur sur la période 🎉</td></tr>';
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById("services"), {
+    type: "bar",
+    data: { labels: r.by_service.map(s => s.key), datasets: [{ label: "Erreurs", data: r.by_service.map(s => s.count), backgroundColor: LM.colors.danger, borderRadius: 4 }] },
+    options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false } } },
+  });
+}
+document.getElementById("days").addEventListener("change", () => load().catch(e => LM.toast(e.message, "danger")));
+load().catch(e => LM.toast(e.message, "danger"));
+</script>
+{% endblock %}

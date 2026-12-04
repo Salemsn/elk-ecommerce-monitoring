@@ -618,6 +618,459 @@
         ]
       }
     },
+    "/api/v1/stats/errors": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "type": "integer",
+              "default": 7,
+              "enum": [
+                1,
+                7,
+                30
+              ]
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_CONTENT"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Errors"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Erreurs les plus fréquentes et leur tendance par rapport à la période précédente (US07)",
+        "tags": [
+          "Statistiques"
+        ]
+      }
+    },
+    "/api/v1/stats/abandonment": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "description": "Période : 7, 30, 90 ou 365 derniers jours",
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "enum": [
+                7,
+                30,
+                90,
+                365
+              ]
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_CONTENT"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Abandonment"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Analyse des abandons de panier : taux, valeur perdue, produits, heures, pays (US12)",
+        "tags": [
+          "Statistiques"
+        ]
+      }
+    },
+    "/api/v1/stats/anomalies": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "enum": [
+                1,
+                7,
+                30,
+                90
+              ]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "interval",
+            "schema": {
+              "type": "string",
+              "default": "1h",
+              "enum": [
+                "5m",
+                "15m",
+                "1h"
+              ]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "sensitivity",
+            "schema": {
+              "type": "number",
+              "default": 3.5,
+              "minimum": 1.0,
+              "maximum": 20.0
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "min_count",
+            "schema": {
+              "type": "integer",
+              "default": 10,
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "service",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_CONTENT"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnomalyResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Détection des pics anormaux d'erreurs (médiane et MAD glissantes) — module I",
+        "tags": [
+          "Statistiques"
+        ]
+      }
+    },
+    "/api/v1/alerts": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "default": "all",
+              "enum": [
+                "all",
+                "open",
+                "acknowledged"
+              ]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "info",
+                "warning",
+                "critical"
+              ]
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_CONTENT"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Alertes déclenchées (les plus récentes d'abord)",
+        "tags": [
+          "Alertes"
+        ]
+      }
+    },
+    "/api/v1/alerts/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Évaluer toutes les règles maintenant (le worker le fait automatiquement chaque minute)",
+        "tags": [
+          "Alertes"
+        ]
+      }
+    },
+    "/api/v1/alerts/{alert_id}/ack": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Alert"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Acquitter une alerte (« je l'ai vue »)",
+        "tags": [
+          "Alertes"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "alert_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "/api/v1/alerts/ack-all": {
+      "post": {
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Acquitter toutes les alertes ouvertes",
+        "tags": [
+          "Alertes"
+        ]
+      }
+    },
+    "/api/v1/alerts/rules": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlertRule"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Lister les règles d'alerte",
+        "tags": [
+          "Alertes"
+        ]
+      },
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_CONTENT"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRule"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertRuleCreate"
+              }
+            }
+          }
+        },
+        "summary": "Créer une règle (seuil ou anomalie)",
+        "tags": [
+          "Alertes"
+        ]
+      }
+    },
+    "/api/v1/alerts/rules/{rule_id}": {
+      "patch": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_CONTENT"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRule"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertRuleUpdate"
+              }
+            }
+          }
+        },
+        "summary": "Modifier, activer ou désactiver une règle",
+        "tags": [
+          "Alertes"
+        ]
+      },
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Supprimer une règle",
+        "tags": [
+          "Alertes"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "rule_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "/api/v1/alerts/rules/{rule_id}/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleTest"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Tester une règle maintenant, sans enregistrer d'alerte ni notifier",
+        "tags": [
+          "Alertes"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "rule_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
     "/api/v1/users": {
       "get": {
         "responses": {
@@ -771,6 +1224,10 @@
     {
       "name": "Statistiques",
       "description": "Indicateurs et agrégations (US06, US07)"
+    },
+    {
+      "name": "Alertes",
+      "description": "Règles d'alerte, alertes déclenchées et acquittement (US08, module G) — admin"
     },
     {
       "name": "Utilisateurs",
@@ -1333,6 +1790,524 @@
           },
           "cached": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Errors": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "total_errors": {
+            "type": "integer"
+          },
+          "previous_total": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "by_service": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "cached": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Abandonment": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "abandons": {
+            "type": "integer"
+          },
+          "adds_to_cart": {
+            "type": "integer"
+          },
+          "abandonment_rate": {
+            "type": "number"
+          },
+          "lost_revenue": {
+            "type": "number",
+            "description": "Valeur des paniers abandonnés (TND)"
+          },
+          "average_abandoned_cart": {
+            "type": "number"
+          },
+          "peak_hour": {
+            "type": "integer",
+            "nullable": true
+          },
+          "by_hour": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "by_day": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "cached": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AnomalyResult": {
+        "type": "object",
+        "properties": {
+          "interval": {
+            "type": "string"
+          },
+          "sensitivity": {
+            "type": "number"
+          },
+          "min_count": {
+            "type": "integer"
+          },
+          "window": {
+            "type": "integer",
+            "description": "Nombre d'intervalles précédents servant de référence"
+          },
+          "series": {
+            "type": "array",
+            "description": "Erreurs, valeur attendue, seuil et score par intervalle",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "incidents": {
+            "type": "array",
+            "description": "Pics anormaux regroupés",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Alert": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "readOnly": true
+          },
+          "rule_id": {
+            "readOnly": true
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer",
+            "nullable": true
+          },
+          "link": {
+            "type": "string",
+            "description": "Lien vers les logs concernés"
+          },
+          "triggered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acknowledged": {
+            "type": "boolean"
+          },
+          "acknowledged_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "acknowledged_by": {
+            "type": "string",
+            "nullable": true
+          },
+          "notifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlertList": {
+        "type": "object",
+        "properties": {
+          "open": {
+            "type": "integer",
+            "description": "Nombre d'alertes non acquittées"
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckReport": {
+        "type": "object",
+        "properties": {
+          "checked": {
+            "type": "integer"
+          },
+          "triggered": {
+            "type": "integer"
+          },
+          "report": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlertRule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "readOnly": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "filters": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "window_minutes": {
+            "type": "integer"
+          },
+          "threshold": {
+            "type": "integer"
+          },
+          "interval": {
+            "type": "string"
+          },
+          "sensitivity": {
+            "type": "number"
+          },
+          "min_count": {
+            "type": "integer"
+          },
+          "cooldown_minutes": {
+            "type": "integer"
+          },
+          "webhook_url": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "last_triggered_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "last_value": {
+            "type": "integer",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlertRuleFilters": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "array",
+            "example": [
+              "ERROR",
+              "CRITICAL"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "DEBUG",
+                "INFO",
+                "WARNING",
+                "ERROR",
+                "CRITICAL"
+              ]
+            }
+          },
+          "service": {
+            "type": "string",
+            "example": "payment"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "transaction",
+              "erreur",
+              "comportement",
+              "performance",
+              "securite"
+            ]
+          },
+          "event_type": {
+            "type": "string",
+            "example": "payment_failed"
+          },
+          "q": {
+            "type": "string",
+            "description": "Mots à chercher dans le message",
+            "example": "timeout"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlertRuleCreate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 100,
+            "example": "Pic d'erreurs de paiement"
+          },
+          "type": {
+            "type": "string",
+            "default": "threshold",
+            "enum": [
+              "threshold",
+              "anomaly"
+            ],
+            "description": "threshold = seuil sur une fenêtre ; anomaly = pic anormal d'erreurs"
+          },
+          "severity": {
+            "type": "string",
+            "default": "warning",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "filters": {
+            "$ref": "#/components/schemas/AlertRuleFilters"
+          },
+          "window_minutes": {
+            "type": "integer",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "Fenêtre de temps (règle seuil)"
+          },
+          "threshold": {
+            "type": "integer",
+            "default": 10,
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "Nombre de logs déclenchant l'alerte (règle seuil)"
+          },
+          "interval": {
+            "type": "string",
+            "default": "5m",
+            "enum": [
+              "5m",
+              "15m",
+              "1h"
+            ],
+            "description": "Taille des intervalles analysés (règle anomalie)"
+          },
+          "sensitivity": {
+            "type": "number",
+            "default": 3.5,
+            "minimum": 1.0,
+            "maximum": 20.0,
+            "description": "Score robuste minimal (règle anomalie)"
+          },
+          "min_count": {
+            "type": "integer",
+            "default": 10,
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Nombre minimal d'erreurs pour parler d'anomalie"
+          },
+          "cooldown_minutes": {
+            "type": "integer",
+            "default": 15,
+            "minimum": 0,
+            "maximum": 1440,
+            "description": "Délai de silence après un déclenchement"
+          },
+          "webhook_url": {
+            "type": "string",
+            "default": "",
+            "pattern": "^(https?://.+)?$",
+            "description": "Webhook Discord ou Slack (facultatif)"
+          },
+          "email": {
+            "type": "string",
+            "default": "",
+            "pattern": "^([^@\\s]+@[^@\\s]+\\.[^@\\s]+)?$",
+            "description": "Destinataire e-mail (facultatif, SMTP requis)"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "AlertRuleUpdate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 100
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "threshold",
+              "anomaly"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/AlertRuleFilters"
+          },
+          "window_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          },
+          "threshold": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          },
+          "interval": {
+            "type": "string",
+            "enum": [
+              "5m",
+              "15m",
+              "1h"
+            ]
+          },
+          "sensitivity": {
+            "type": "number",
+            "minimum": 1.0,
+            "maximum": 20.0
+          },
+          "min_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "cooldown_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440
+          },
+          "webhook_url": {
+            "type": "string",
+            "pattern": "^(https?://.+)?$"
+          },
+          "email": {
+            "type": "string",
+            "pattern": "^([^@\\s]+@[^@\\s]+\\.[^@\\s]+)?$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RuleTest": {
+        "type": "object",
+        "properties": {
+          "triggered": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "integer",
+            "nullable": true
+          },
+          "message": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
           }
         },
         "additionalProperties": false

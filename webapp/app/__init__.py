@@ -20,6 +20,10 @@ def _check(fn):
         return {"status": "down", "response_ms": round((time.perf_counter() - start) * 1000, 1), "error": str(exc)[:200]}
 
 
+class _SkipBootstrap(Exception):
+    pass
+
+
 def create_app(test_config=None, clients=None):
     app = Flask(__name__)
     app.config.from_object(Config)
@@ -62,8 +66,14 @@ def create_app(test_config=None, clients=None):
     with app.app_context():
         try:
             ensure_indexes(clients["db"])
+            if app.config.get("WORKER"):
+                raise _SkipBootstrap  # le worker laisse l'application web créer le compte et les règles
             if bootstrap_admin(app.config["ADMIN_EMAIL"], app.config["ADMIN_PASSWORD"], app.config["ADMIN_NAME"]):
                 app.logger.warning("Compte administrateur créé : %s (changez le mot de passe)", app.config["ADMIN_EMAIL"])
+            from .services.alerts import bootstrap_rules
+            bootstrap_rules()
+        except _SkipBootstrap:
+            pass
         except Exception as exc:  # MongoDB pas encore prêt : l'application démarre quand même
             app.logger.error("Initialisation MongoDB impossible : %s", exc)
 

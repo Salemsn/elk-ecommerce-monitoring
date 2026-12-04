@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% block title %}Alertes{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+  <div>
+    <div class="lm-crumb">Accueil / Administration / Alertes</div>
+    <h1 class="lm-page-title">Alertes</h1>
+    <div class="text-muted small">Le worker vérifie les règles actives chaque minute et notifie par webhook ou e-mail (US08, module G).</div>
+  </div>
+  <div class="d-flex gap-2">
+    <button class="btn btn-outline-primary" id="check-now"><span class="spinner-border spinner-border-sm d-none me-1"></span><i class="bi bi-arrow-repeat"></i> Vérifier maintenant</button>
+    <button class="btn btn-primary" id="new-rule"><i class="bi bi-plus-lg"></i> Nouvelle règle</button>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-sm-4"><div class="lm-card lm-kpi" style="--kpi:#EB5757"><i class="bi bi-bell icon"></i>
+    <div class="label">Alertes ouvertes</div><div class="value" id="k-open">—</div><div class="hint">non acquittées</div></div></div>
+  <div class="col-sm-4"><div class="lm-card lm-kpi" style="--kpi:#9B1C1C"><i class="bi bi-exclamation-octagon icon"></i>
+    <div class="label">Critiques (ouvertes)</div><div class="value" id="k-critical">—</div><div class="hint">gravité « critique »</div></div></div>
+  <div class="col-sm-4"><div class="lm-card lm-kpi" style="--kpi:#2F80ED"><i class="bi bi-sliders icon"></i>
+    <div class="label">Règles actives</div><div class="value" id="k-rules">—</div><div class="hint" id="k-rules-hint">&nbsp;</div></div></div>
+</div>
+
+<ul class="nav nav-tabs lm-tabs mb-0" role="tablist">
+  <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-alerts" type="button"><i class="bi bi-bell"></i> Alertes déclenchées</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-rules" type="button" id="tab-rules-btn"><i class="bi bi-sliders"></i> Règles</button></li>
+</ul>
+<div class="tab-content">
+  <div class="tab-pane fade show active" id="tab-alerts">
+    <div class="lm-card p-0" style="border-top-left-radius:0">
+      <div class="d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom">
+        <div class="btn-group btn-group-sm" id="status-filter">
+          <button class="btn btn-outline-secondary active" data-status="open">Ouvertes</button>
+          <button class="btn btn-outline-secondary" data-status="all">Toutes</button>
+          <button class="btn btn-outline-secondary" data-status="acknowledged">Acquittées</button>
+        </div>
+        <button class="btn btn-sm btn-outline-success ms-auto" id="ack-all"><i class="bi bi-check2-all"></i> Tout acquitter</button>
+      </div>
+      <div class="table-responsive"><table class="table lm-table mb-0">
+        <thead><tr><th>Déclenchée le</th><th>Gravité</th><th>Règle</th><th>Détail</th><th>Notifications</th><th class="text-end">Actions</th></tr></thead>
+        <tbody id="alerts"><tr><td colspan="6" class="lm-empty">Chargement…</td></tr></tbody>
+      </table></div>
+    </div>
+  </div>
+  <div class="tab-pane fade" id="tab-rules">
+    <div class="lm-card p-0" style="border-top-left-radius:0">
+      <div class="table-responsive"><table class="table lm-table mb-0">
+        <thead><tr><th>Active</th><th>Règle</th><th>Condition</th><th>Gravité</th><th>Silence</th><th>Dernière vérification</th><th>Dernier déclenchement</th><th class="text-end">Actions</th></tr></thead>
+        <tbody id="rules"><tr><td colspan="8" class="lm-empty">Chargement…</td></tr></tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+
+<!-- Création / modification d'une règle -->
+<div class="modal fade" id="rule-modal" tabindex="-1">
+  <div class="modal-dialog modal-lg"><form class="modal-content" id="rule-form" novalidate>
+    <div class="modal-header"><h5 class="modal-title" id="rm-title">Nouvelle règle</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <input type="hidden" name="id">
+      <div class="row g-3">
+        <div class="col-md-6"><label class="form-label">Nom</label><input class="form-control" name="name" required placeholder="Pic d'erreurs de paiement"></div>
+        <div class="col-md-3"><label class="form-label">Type</label>
+          <select class="form-select" name="type"><option value="threshold">Seuil</option><option value="anomaly">Anomalie</option></select></div>
+        <div class="col-md-3"><label class="form-label">Gravité</label>
+          <select class="form-select" name="severity"><option value="info">Info</option><option value="warning" selected>Avertissement</option><option value="critical">Critique</option></select></div>
+      </div>
+
+      <fieldset class="border rounded p-3 mt-3" id="fs-threshold">
+        <legend class="float-none w-auto px-2 fs-6 mb-0">Condition : « au moins N logs en X minutes »</legend>
+        <div class="row g-3">
+          <div class="col-md-3"><label class="form-label">Seuil (N logs)</label><input class="form-control" type="number" min="1" name="threshold" value="10"></div>
+          <div class="col-md-3"><label class="form-label">Fenêtre (minutes)</label><input class="form-control" type="number" min="1" max="1440" name="window_minutes" value="5"></div>
+          <div class="col-md-6"><label class="form-label">Mots dans le message <span class="text-muted small">(facultatif)</span></label><input class="form-control" name="q" placeholder="timeout"></div>
+          <div class="col-12"><label class="form-label">Niveaux</label><div class="d-flex flex-wrap gap-3">
+            {% for lv in ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'] %}<div class="form-check"><input class="form-check-input" type="checkbox" name="level" value="{{ lv }}" id="r-lv-{{ lv }}"><label class="form-check-label" for="r-lv-{{ lv }}"><span class="lv lv-{{ lv }}">{{ lv }}</span></label></div>{% endfor %}
+          </div></div>
+          <div class="col-md-4"><label class="form-label">Catégorie</label><select class="form-select" name="category"><option value="">Toutes</option>
+            {% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></div>
+          <div class="col-md-4"><label class="form-label">Type d'événement</label><input class="form-control" name="event_type" placeholder="payment_failed"></div>
+          <div class="col-md-4"><label class="form-label">Service</label><input class="form-control" name="service" placeholder="payment"></div>
+        </div>
+      </fieldset>
+
+      <fieldset class="border rounded p-3 mt-3 d-none" id="fs-anomaly">
+        <legend class="float-none w-auto px-2 fs-6 mb-0">Condition : « pic anormal d'erreurs (ERROR + CRITICAL) »</legend>
+        <div class="row g-3">
+          <div class="col-md-3"><label class="form-label">Intervalle</label><select class="form-select" name="interval"><option value="5m">5 min</option><option value="15m">15 min</option><option value="1h">1 heure</option></select></div>
+          <div class="col-md-3"><label class="form-label">Sensibilité</label><input class="form-control" type="number" min="1" max="20" step="0.5" name="sensitivity" value="3.5"></div>
+          <div class="col-md-3"><label class="form-label">Minimum d'erreurs</label><input class="form-control" type="number" min="1" name="min_count" value="10"></div>
+          <div class="col-md-3"><label class="form-label">Service</label><input class="form-control" name="a_service" placeholder="tous"></div>
+          <div class="col-12 small text-muted"><i class="bi bi-info-circle"></i> Plus la sensibilité est basse, plus il y a d'alertes. 3,5 est un bon point de départ.</div>
+        </div>
+      </fieldset>
+
+      <fieldset class="border rounded p-3 mt-3">
+        <legend class="float-none w-auto px-2 fs-6 mb-0">Notification</legend>
+        <div class="row g-3">
+          <div class="col-md-7"><label class="form-label">Webhook Discord ou Slack <span class="text-muted small">(facultatif)</span></label><input class="form-control" name="webhook_url" placeholder="https://discord.com/api/webhooks/…"></div>
+          <div class="col-md-5"><label class="form-label">E-mail <span class="text-muted small">(facultatif, SMTP requis)</span></label><input class="form-control" name="email" placeholder="admin@ecommerce.tn"></div>
+          <div class="col-md-4"><label class="form-label">Silence après déclenchement (min)</label><input class="form-control" type="number" min="0" max="1440" name="cooldown_minutes" value="15"></div>
+          <div class="col-md-4 d-flex align-items-end"><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="enabled" id="r-enabled" checked><label class="form-check-label" for="r-enabled">Règle active</label></div></div>
+        </div>
+      </fieldset>
+      <div id="rm-error" class="mt-3"></div>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+  </form></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const modal = new bootstrap.Modal(document.getElementById("rule-modal"));
+const form = document.getElementById("rule-form");
+let rules = [], status = "open";
+const JSONH = { "Content-Type": "application/json" };
+
+function condition(r) {
+  if (r.type === "anomaly")
+    return `Pic anormal d'erreurs sur ${r.interval === "1h" ? "1 h" : r.interval.replace("m", " min")} · sensibilité ${LM.num(r.sensitivity, 1)} · min. ${r.min_count}${r.filters.service ? " · " + LM.esc(r.filters.service) : ""}`;
+  const f = r.filters || {};
+  const parts = [];
+  if (f.q) parts.push(`« ${LM.esc(f.q)} »`);
+  if (f.level) parts.push(f.level.map(LM.level).join(" "));
+  for (const k of ["service", "category", "event_type"]) if (f[k]) parts.push(`<span class="chip">${k} : ${LM.esc(f[k])}</span>`);
+  return `≥ <b>${r.threshold}</b> logs en <b>${r.window_minutes} min</b><div class="small mt-1">${parts.join(" ") || '<span class="text-muted">tous les logs</span>'}</div>`;
+}
+
+function notifications(list) {
+  if (!list || !list.length) return '<span class="text-muted small">aucun canal</span>';
+  return list.map(n => `<span class="chip" title="${LM.esc(n.detail)}"><i class="bi ${n.ok ? "bi-check-circle text-success" : "bi-x-circle text-danger"}"></i> ${n.channel}</span>`).join(" ");
+}
+
+async function loadAlerts() {
+  const r = await LM.api("/api/v1/alerts?status=" + status);
+  document.getElementById("k-open").textContent = LM.num(r.open);
+  const crit = await LM.api("/api/v1/alerts?status=open&severity=critical");
+  document.getElementById("k-critical").textContent = LM.num(crit.alerts.length);
+  document.getElementById("alerts").innerHTML = r.alerts.length ? r.alerts.map(a => `
+    <tr class="alert-row ${a.acknowledged ? "" : "open"}">
+      <td class="text-nowrap">${LM.date(a.triggered_at)}</td>
+      <td>${LM.severity(a.severity)}</td>
+      <td class="fw-semibold">${LM.esc(a.rule_name)}<div class="small text-muted">${a.type === "anomaly" ? "Anomalie" : "Seuil"}</div></td>
+      <td>${LM.esc(a.message)}${a.acknowledged ? `<div class="small text-muted mt-1"><i class="bi bi-check2"></i> acquittée par ${LM.esc(a.acknowledged_by)} le ${LM.date(a.acknowledged_at, false)}</div>` : ""}</td>
+      <td>${notifications(a.notifications)}</td>
+      <td class="text-end text-nowrap">
+        <a class="btn btn-sm btn-outline-primary" href="${LM.esc(a.link)}"><i class="bi bi-search"></i> Logs</a>
+        ${a.acknowledged ? "" : `<button class="btn btn-sm btn-success" data-ack="${a.id}"><i class="bi bi-check2"></i> Acquitter</button>`}
+      </td>
+    </tr>`).join("") : `<tr><td colspan="6" class="lm-empty"><i class="bi bi-bell-slash fs-3 d-block mb-2"></i>${status === "open" ? "Aucune alerte ouverte. Tout va bien !" : "Aucune alerte."}</td></tr>`;
+  LM.refreshAlertBadge();
+}
+
+async function loadRules() {
+  rules = await LM.api("/api/v1/alerts/rules");
+  const active = rules.filter(r => r.enabled).length;
+  document.getElementById("k-rules").textContent = active;
+  document.getElementById("k-rules-hint").textContent = `sur ${rules.length} règle(s)`;
+  document.getElementById("rules").innerHTML = rules.length ? rules.map(r => `
+    <tr class="${r.enabled ? "" : "text-muted"}">
+      <td><div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" data-toggle="${r.id}" ${r.enabled ? "checked" : ""}></div></td>
+      <td class="fw-semibold">${LM.esc(r.name)}<div class="small text-muted">${r.type === "anomaly" ? "Anomalie" : "Seuil"}</div></td>
+      <td>${condition(r)}</td>
+      <td>${LM.severity(r.severity)}</td>
+      <td class="text-nowrap">${r.cooldown_minutes} min</td>
+      <td class="text-nowrap small">${r.last_checked_at ? LM.date(r.last_checked_at) + (r.last_value != null ? `<br>valeur : <b>${r.last_value}</b>` : "") : "—"}</td>
+      <td class="text-nowrap small">${LM.date(r.last_triggered_at)}</td>
+      <td class="text-end text-nowrap">
+        <button class="btn btn-sm btn-outline-secondary" data-test="${r.id}" title="Tester maintenant"><i class="bi bi-play"></i> Tester</button>
+        <button class="btn btn-sm btn-outline-primary" data-edit="${r.id}" title="Modifier"><i class="bi bi-pencil"></i></button>
+        <button class="btn btn-sm btn-outline-danger" data-del="${r.id}" title="Supprimer"><i class="bi bi-trash"></i></button>
+      </td>
+    </tr>`).join("") : '<tr><td colspan="8" class="lm-empty">Aucune règle</td></tr>';
+}
+
+// ---------- formulaire ----------
+function showType() {
+  const anomaly = form.type.value === "anomaly";
+  document.getElementById("fs-threshold").classList.toggle("d-none", anomaly);
+  document.getElementById("fs-anomaly").classList.toggle("d-none", !anomaly);
+}
+form.type.addEventListener("change", showType);
+
+function openForm(rule = null, preset = {}) {
+  form.reset(); form.id.value = ""; document.getElementById("rm-error").innerHTML = "";
+  const r = rule || Object.assign({ type: "threshold", severity: "warning", filters: {}, threshold: 10, window_minutes: 5,
+                                    interval: "5m", sensitivity: 3.5, min_count: 10, cooldown_minutes: 15, enabled: true }, preset);
+  document.getElementById("rm-title").textContent = rule ? "Modifier la règle" : "Nouvelle règle";
+  form.id.value = rule ? rule.id : "";
+  form.name.value = r.name || "";
+  form.type.value = r.type; form.severity.value = r.severity;
+  for (const k of ["threshold", "window_minutes", "interval", "sensitivity", "min_count", "cooldown_minutes"]) form[k].value = r[k];
+  form.webhook_url.value = r.webhook_url || ""; form.email.value = r.email || "";
+  form.enabled.checked = r.enabled;
+  const f = r.filters || {};
+  form.q.value = f.q || ""; form.category.value = f.category || ""; form.event_type.value = f.event_type || "";
+  form.service.value = r.type === "threshold" ? (f.service || "") : ""; form.a_service.value = r.type === "anomaly" ? (f.service || "") : "";
+  form.querySelectorAll("[name=level]").forEach(c => c.checked = (f.level || []).includes(c.value));
+  showType(); modal.show();
+}
+
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  const anomaly = form.type.value === "anomaly";
+  const filters = anomaly ? { service: form.a_service.value.trim() } : {
+    q: form.q.value.trim(), service: form.service.value.trim(), category: form.category.value, event_type: form.event_type.value.trim(),
+    level: [...form.querySelectorAll("[name=level]:checked")].map(c => c.value) };
+  for (const k of Object.keys(filters)) if (!filters[k] || (Array.isArray(filters[k]) && !filters[k].length)) delete filters[k];
+  const body = { name: form.name.value.trim(), type: form.type.value, severity: form.severity.value, enabled: form.enabled.checked,
+    filters, cooldown_minutes: +form.cooldown_minutes.value, webhook_url: form.webhook_url.value.trim(), email: form.email.value.trim() };
+  if (anomaly) Object.assign(body, { interval: form.interval.value, sensitivity: +form.sensitivity.value, min_count: +form.min_count.value });
+  else Object.assign(body, { threshold: +form.threshold.value, window_minutes: +form.window_minutes.value });
+  const id = form.id.value;
+  try {
+    await LM.api("/api/v1/alerts/rules" + (id ? "/" + id : ""), { method: id ? "PATCH" : "POST", headers: JSONH, body: JSON.stringify(body) });
+    modal.hide(); LM.toast(id ? "Règle modifiée." : "Règle créée."); loadRules();
+  } catch (err) {
+    const fields = err.body && err.body.errors && err.body.errors.json;
+    const detail = fields ? Object.entries(fields).map(([k, v]) => `${k} : ${JSON.stringify(v)}`).join("<br>") : "";
+    document.getElementById("rm-error").innerHTML = `<div class="alert alert-danger mb-0">${LM.esc(err.message)}${detail ? "<br><small>" + detail + "</small>" : ""}</div>`;
+  }
+});
+
+// ---------- actions ----------
+document.getElementById("new-rule").addEventListener("click", () => openForm());
+document.getElementById("status-filter").addEventListener("click", e => {
+  const b = e.target.closest("[data-status]"); if (!b) return;
+  document.querySelectorAll("#status-filter .btn").forEach(x => x.classList.toggle("active", x === b));
+  status = b.dataset.status; loadAlerts();
+});
+document.getElementById("alerts").addEventListener("click", async e => {
+  const b = e.target.closest("[data-ack]"); if (!b) return;
+  await LM.api(`/api/v1/alerts/${b.dataset.ack}/ack`, { method: "POST" });
+  LM.toast("Alerte acquittée."); loadAlerts();
+});
+document.getElementById("ack-all").addEventListener("click", async () => {
+  const r = await LM.api("/api/v1/alerts/ack-all", { method: "POST" });
+  LM.toast(`${r.acknowledged} alerte(s) acquittée(s).`); loadAlerts();
+});
+document.getElementById("check-now").addEventListener("click", async e => {
+  const btn = e.currentTarget, sp = btn.querySelector(".spinner-border");
+  btn.disabled = true; sp.classList.remove("d-none");
+  try {
+    const r = await LM.api("/api/v1/alerts/check", { method: "POST" });
+    LM.toast(r.triggered ? `${r.triggered} alerte(s) déclenchée(s) sur ${r.checked} règle(s) vérifiée(s).` : `${r.checked} règle(s) vérifiée(s) : aucune alerte.`, r.triggered ? "warning" : "success");
+    loadAlerts(); loadRules();
+  } catch (err) { LM.toast(err.message, "danger"); }
+  finally { btn.disabled = false; sp.classList.add("d-none"); }
+});
+document.getElementById("rules").addEventListener("click", async e => {
+  const t = e.target.closest("[data-test]"), ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]");
+  if (t) {
+    const r = await LM.api(`/api/v1/alerts/rules/${t.dataset.test}/test`, { method: "POST" });
+    LM.toast((r.triggered ? "⚠ Se déclencherait : " : "✓ Pas de déclenchement : ") + r.message, r.triggered ? "warning" : "success");
+  }
+  if (ed) openForm(rules.find(r => r.id === ed.dataset.edit));
+  if (del) {
+    const r = rules.find(x => x.id === del.dataset.del);
+    if (!confirm(`Supprimer la règle « ${r.name} » ?`)) return;
+    await LM.api("/api/v1/alerts/rules/" + r.id, { method: "DELETE" });
+    LM.toast("Règle supprimée."); loadRules();
+  }
+});
+document.getElementById("rules").addEventListener("change", async e => {
+  const c = e.target.closest("[data-toggle]"); if (!c) return;
+  await LM.api("/api/v1/alerts/rules/" + c.dataset.toggle, { method: "PATCH", headers: JSONH, body: JSON.stringify({ enabled: c.checked }) });
+  LM.toast(c.checked ? "Règle activée." : "Règle désactivée."); loadRules();
+});
+
+// Préremplissage depuis la page Anomalies : /alertes?new=anomaly&interval=1h&sensitivity=3.5&min_count=10
+const u = new URLSearchParams(location.search);
+if (u.get("new") === "anomaly") {
+  bootstrap.Tab.getOrCreateInstance(document.getElementById("tab-rules-btn")).show();
+  openForm(null, { type: "anomaly", severity: "critical", name: "Anomalie détectée sur les erreurs",
+                   interval: u.get("interval") || "5m", sensitivity: +(u.get("sensitivity") || 3.5), min_count: +(u.get("min_count") || 10), cooldown_minutes: 30 });
+}
+
+Promise.all([loadAlerts(), loadRules()]).catch(e => LM.toast(e.message, "danger"));
+setInterval(() => loadAlerts().catch(() => {}), 30000);
+</script>
+{% endblock %}

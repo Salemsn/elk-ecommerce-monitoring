@@ -89,6 +89,30 @@ def users():
     return render_template("users.html", categories=CATEGORIES)
 
 
+@web_bp.route("/alertes")
+@admin_page
+def alerts():
+    return render_template("alerts.html", categories=CATEGORIES)
+
+
+@web_bp.route("/anomalies")
+@admin_page
+def anomalies():
+    return render_template("anomalies.html")
+
+
+@web_bp.route("/erreurs")
+@admin_page
+def errors():
+    return render_template("errors.html")
+
+
+@web_bp.route("/abandons")
+@login_required
+def abandons():
+    return render_template("abandons.html")
+
+
 # ------------------------------- Erreurs -------------------------------
 ERRORS = {
     403: ("Accès refusé", "Cette page est réservée à l'administrateur."),

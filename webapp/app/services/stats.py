@@ -150,3 +150,141 @@ def business(user, days=30):
 
     return cached("stats", {"kind": "business", "d": days, "scope": _scope(user)},
                   current_app.config["CACHE_TTL_STATS"], compute)
+
+
+def frequent_errors(user, days=7):
+    """Erreurs les plus fréquentes avec leur tendance par rapport à la période précédente (US07)."""
+    tz = current_app.config["TIMEZONE"]
+
+    def compute():
+        res = es().search(
+            index=current_app.config["LOGS_INDEX_PATTERN"],
+            size=0,
+            query={"bool": {"filter": _scope(user) + [
+                {"terms": {"level": ["ERROR", "CRITICAL"]}},
+                {"range": {"@timestamp": {"gte": f"now-{2 * days}d"}}}]}},
+            aggs={
+                "current": {
+                    "filter": {"range": {"@timestamp": {"gte": f"now-{days}d"}}},
+                    "aggs": {
+                        "messages": {
+                            "terms": {"field": "message.raw", "size": 15},
+                            "aggs": {
+                                "services": {"terms": {"field": "service", "size": 3}},
+                                "critical": {"filter": {"term": {"level": "CRITICAL"}}},
+                                "first": {"min": {"field": "@timestamp"}},
+                                "last": {"max": {"field": "@timestamp"}},
+                                "per_day": {"date_histogram": {"field": "@timestamp", "calendar_interval": "day",
+                                                               "time_zone": tz, "min_doc_count": 0,
+                                                               "extended_bounds": {"min": f"now-{days - 1}d/d", "max": "now/d"}}},
+                            },
+                        },
+                        "by_service": {"terms": {"field": "service", "size": 10}},
+                    },
+                },
+                "previous": {
+                    "filter": {"range": {"@timestamp": {"lt": f"now-{days}d"}}},
+                    "aggs": {"messages": {"terms": {"field": "message.raw", "size": 100}}},
+                },
+            },
+        )
+        a = res["aggregations"]
+        prev = {b["key"]: b["doc_count"] for b in a["previous"]["messages"]["buckets"]}
+        cur_total = a["current"]["doc_count"]
+        rows = []
+        for b in a["current"]["messages"]["buckets"]:
+            before = prev.get(b["key"], 0)
+            rows.append({
+                "message": b["key"],
+                "count": b["doc_count"],
+                "share": round(100 * b["doc_count"] / cur_total, 1) if cur_total else 0.0,
+                "critical": b["critical"]["doc_count"],
+                "services": [s["key"] for s in b["services"]["buckets"]],
+                "first_seen": b["first"].get("value_as_string"),
+                "last_seen": b["last"].get("value_as_string"),
+                "previous": before,
+                "trend": round(100 * (b["doc_count"] - before) / before, 1) if before else None,
+                "per_day": [d["doc_count"] for d in b["per_day"]["buckets"]][-days:],
+            })
+        return {
+            "days": days,
+            "total_errors": cur_total,
+            "previous_total": a["previous"]["doc_count"],
+            "errors": rows,
+            "by_service": [{"key": s["key"], "count": s["doc_count"]} for s in a["current"]["by_service"]["buckets"]],
+        }
+
+    return cached("stats", {"kind": "errors", "d": days, "scope": _scope(user)},
+                  current_app.config["CACHE_TTL_STATS"], compute)
+
+
+def abandonment(user, days=30):
+    """Analyse des abandons de panier (US12) : volume, valeur perdue, produits, heures, pays."""
+    tz = current_app.config["TIMEZONE"]
+
+    def compute():
+        ab = {"term": {"event_type": "cart_abandoned"}}
+        add = {"term": {"event_type": "add_to_cart"}}
+        res = es().search(
+            index=current_app.config["LOGS_INDEX_PATTERN"],
+            size=0,
+            query={"bool": {"filter": _scope(user) + [
+                {"terms": {"event_type": ["cart_abandoned", "add_to_cart"]}},
+                {"range": {"@timestamp": {"gte": f"now-{days}d/d"}}}]}},
+            aggs={
+                "adds": {"filter": add},
+                "abandons": {
+                    "filter": ab,
+                    "aggs": {
+                        "lost": {"sum": {"field": "amount"}},
+                        "avg": {"avg": {"field": "amount"}},
+                        "per_hour": {"date_histogram": {"field": "@timestamp", "calendar_interval": "hour",
+                                                        "time_zone": tz, "format": "HH"}},
+                        "countries": {"terms": {"field": "geo.country_name", "size": 8}},
+                    },
+                },
+                "products": {
+                    "terms": {"field": "product_name", "size": 50},
+                    "aggs": {"adds": {"filter": add},
+                             "abandons": {"filter": ab, "aggs": {"lost": {"sum": {"field": "amount"}}}}},
+                },
+                "per_day": {
+                    "date_histogram": {"field": "@timestamp", "calendar_interval": "day", "time_zone": tz,
+                                       "format": "yyyy-MM-dd", "min_doc_count": 0},
+                    "aggs": {"adds": {"filter": add}, "abandons": {"filter": ab}},
+                },
+            },
+        )
+        a = res["aggregations"]
+        pct = lambda x, y: round(100 * x / y, 1) if y else 0.0
+        abandons, adds = a["abandons"]["doc_count"], a["adds"]["doc_count"]
+        by_hour = [0] * 24
+        for b in a["abandons"]["per_hour"]["buckets"]:
+            by_hour[int(b["key_as_string"])] += b["doc_count"]
+        products = [{
+            "product": b["key"],
+            "adds": b["adds"]["doc_count"],
+            "abandons": b["abandons"]["doc_count"],
+            "rate": pct(b["abandons"]["doc_count"], b["adds"]["doc_count"]),
+            "lost": round(b["abandons"]["lost"]["value"] or 0, 2),
+        } for b in a["products"]["buckets"] if b["abandons"]["doc_count"]]
+        products.sort(key=lambda p: p["lost"], reverse=True)
+        peak_hour = max(range(24), key=lambda h: by_hour[h]) if abandons else None
+        return {
+            "days": days,
+            "abandons": abandons,
+            "adds_to_cart": adds,
+            "abandonment_rate": pct(abandons, adds),
+            "lost_revenue": round(a["abandons"]["lost"]["value"] or 0, 2),
+            "average_abandoned_cart": round(a["abandons"]["avg"]["value"] or 0, 2),
+            "peak_hour": peak_hour,
+            "by_hour": by_hour,
+            "by_day": [{"date": b["key_as_string"], "abandons": b["abandons"]["doc_count"],
+                        "rate": pct(b["abandons"]["doc_count"], b["adds"]["doc_count"])}
+                       for b in a["per_day"]["buckets"]],
+            "products": products[:10],
+            "countries": [{"key": b["key"], "count": b["doc_count"]} for b in a["abandons"]["countries"]["buckets"]],
+        }
+
+    return cached("stats", {"kind": "abandonment", "d": days, "scope": _scope(user)},
+                  current_app.config["CACHE_TTL_STATS"], compute)

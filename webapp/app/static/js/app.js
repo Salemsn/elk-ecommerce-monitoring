@@ -76,3 +76,18 @@ document.addEventListener("click", e => {
   if (e.target.closest(".lm-burger")) document.body.classList.toggle("sidebar-open");
   else if (!e.target.closest(".lm-sidebar")) document.body.classList.remove("sidebar-open");
 });
+
+// Nombre d'alertes non acquittées dans le menu (administrateur)
+LM.refreshAlertBadge = function () {
+  const badge = document.getElementById("lm-alert-badge");
+  if (!badge) return;
+  LM.api("/api/v1/alerts?status=open").then(r => {
+    badge.textContent = r.open;
+    badge.classList.toggle("d-none", !r.open);
+  }).catch(() => {});
+};
+LM.severity = function (s) {
+  const labels = { critical: "Critique", warning: "Avertissement", info: "Info" };
+  return `<span class="sev sev-${LM.esc(s)}">${labels[s] || LM.esc(s)}</span>`;
+};
+document.addEventListener("DOMContentLoaded", () => { LM.refreshAlertBadge(); setInterval(LM.refreshAlertBadge, 60000); });

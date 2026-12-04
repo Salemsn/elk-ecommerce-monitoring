@@ -38,3 +38,16 @@ def ensure_indexes(database):
     database.files.create_index("status")
     database.files.create_index("sha256")
     database.search_history.create_index([("user_id", pymongo.ASCENDING), ("executed_at", pymongo.DESCENDING)])
+    database.alerts.create_index([("triggered_at", pymongo.DESCENDING)])
+    database.alerts.create_index("acknowledged")
+    _dedupe_rules(database)
+    database.alert_rules.create_index("name", unique=True)
+
+
+def _dedupe_rules(database):
+    """Supprime les règles en double (même nom) créées avant l'ajout de l'index unique."""
+    seen = set()
+    for rule in database.alert_rules.find({}, {"name": 1}).sort("_id", 1):
+        if rule["name"] in seen:
+            database.alert_rules.delete_one({"_id": rule["_id"]})
+        seen.add(rule["name"])

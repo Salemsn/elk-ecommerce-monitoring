@@ -2,6 +2,11 @@
 import os
 
 
+def _real(value):
+    """Ignore les valeurs d'exemple du fichier .env.example (smtp.example.com…)."""
+    return "" if "example.com" in (value or "") else (value or "")
+
+
 class Config:
     SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "dev-secret-change-me")
 
@@ -37,6 +42,18 @@ class Config:
     ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@ecommerce.tn")
     ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin@2026")
     ADMIN_NAME = os.getenv("ADMIN_NAME", "Administrateur")
+
+    # Alertes (module G) : vérification périodique par le worker et notifications
+    ALERT_CHECK_INTERVAL = int(os.getenv("ALERT_CHECK_INTERVAL", "60"))   # secondes
+    ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL") or os.getenv("WEBHOOK_URL", "")  # Discord/Slack (facultatif)
+    ALERT_EMAIL_TO = _real(os.getenv("ALERT_EMAIL_TO", ""))   # destinataire par défaut (facultatif)
+    APP_PUBLIC_URL = os.getenv("APP_PUBLIC_URL", "http://localhost:8000")
+    SMTP_HOST = _real(os.getenv("SMTP_HOST", ""))
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USER = os.getenv("SMTP_USER", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_FROM = os.getenv("SMTP_FROM", "alertes@ecommerce.tn")
+    SMTP_TLS = os.getenv("SMTP_TLS", "true").lower() == "true"
 
     # Sections affichées dans Swagger UI (« all » pour tout afficher).
     # Les routes non listées fonctionnent normalement mais ne sont pas documentées.

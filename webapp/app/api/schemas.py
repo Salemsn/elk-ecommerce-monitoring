@@ -228,3 +228,165 @@ class BusinessSchema(Schema):
     payment_methods = fields.List(fields.Nested(BucketSchema))
     funnel = fields.List(fields.Dict())
     cached = fields.Bool()
+
+
+# ---------- Alertes (module G) ----------
+SEVERITIES = ["info", "warning", "critical"]
+ANOMALY_INTERVALS = ["5m", "15m", "1h"]
+
+
+class AlertRuleFiltersSchema(Schema):
+    level = fields.List(fields.Str(validate=validate.OneOf(LEVELS)), metadata={"example": ["ERROR", "CRITICAL"]})
+    service = fields.Str(metadata={"example": "payment"})
+    category = fields.Str(validate=validate.OneOf(CATEGORIES))
+    event_type = fields.Str(metadata={"example": "payment_failed"})
+    q = fields.Str(metadata={"description": "Mots à chercher dans le message", "example": "timeout"})
+
+
+class AlertRuleCreateSchema(Schema):
+    name = fields.Str(required=True, validate=validate.Length(min=3, max=100),
+                      metadata={"example": "Pic d'erreurs de paiement"})
+    type = fields.Str(load_default="threshold", validate=validate.OneOf(["threshold", "anomaly"]),
+                      metadata={"description": "threshold = seuil sur une fenêtre ; anomaly = pic anormal d'erreurs"})
+    severity = fields.Str(load_default="warning", validate=validate.OneOf(SEVERITIES))
+    enabled = fields.Bool(load_default=True)
+    filters = fields.Nested(AlertRuleFiltersSchema, load_default=dict)
+    window_minutes = fields.Int(load_default=5, validate=validate.Range(1, 1440),
+                                metadata={"description": "Fenêtre de temps (règle seuil)"})
+    threshold = fields.Int(load_default=10, validate=validate.Range(1, 1_000_000),
+                           metadata={"description": "Nombre de logs déclenchant l'alerte (règle seuil)"})
+    interval = fields.Str(load_default="5m", validate=validate.OneOf(ANOMALY_INTERVALS),
+                          metadata={"description": "Taille des intervalles analysés (règle anomalie)"})
+    sensitivity = fields.Float(load_default=3.5, validate=validate.Range(1, 20),
+                               metadata={"description": "Score robuste minimal (règle anomalie)"})
+    min_count = fields.Int(load_default=10, validate=validate.Range(1, 100_000),
+                           metadata={"description": "Nombre minimal d'erreurs pour parler d'anomalie"})
+    cooldown_minutes = fields.Int(load_default=15, validate=validate.Range(0, 1440),
+                                  metadata={"description": "Délai de silence après un déclenchement"})
+    webhook_url = fields.Str(load_default="", validate=validate.Regexp(r"^(https?://.+)?$", error="URL http(s) attendue"),
+                             metadata={"description": "Webhook Discord ou Slack (facultatif)"})
+    email = fields.Str(load_default="", validate=validate.Regexp(r"^([^@\s]+@[^@\s]+\.[^@\s]+)?$", error="E-mail invalide"),
+                       metadata={"description": "Destinataire e-mail (facultatif, SMTP requis)"})
+
+
+class AlertRuleUpdateSchema(Schema):
+    """Modification partielle : seuls les champs envoyés sont changés (pas de valeurs par défaut)."""
+    name = fields.Str(validate=validate.Length(min=3, max=100))
+    type = fields.Str(validate=validate.OneOf(["threshold", "anomaly"]))
+    severity = fields.Str(validate=validate.OneOf(SEVERITIES))
+    enabled = fields.Bool()
+    filters = fields.Nested(AlertRuleFiltersSchema)
+    window_minutes = fields.Int(validate=validate.Range(1, 1440))
+    threshold = fields.Int(validate=validate.Range(1, 1_000_000))
+    interval = fields.Str(validate=validate.OneOf(ANOMALY_INTERVALS))
+    sensitivity = fields.Float(validate=validate.Range(1, 20))
+    min_count = fields.Int(validate=validate.Range(1, 100_000))
+    cooldown_minutes = fields.Int(validate=validate.Range(0, 1440))
+    webhook_url = fields.Str(validate=validate.Regexp(r"^(https?://.+)?$", error="URL http(s) attendue"))
+    email = fields.Str(validate=validate.Regexp(r"^([^@\s]+@[^@\s]+\.[^@\s]+)?$", error="E-mail invalide"))
+
+
+class AlertRuleSchema(Schema):
+    id = fields.Function(lambda d: str(d["_id"]), dump_only=True)
+    name = fields.Str()
+    type = fields.Str()
+    severity = fields.Str()
+    enabled = fields.Bool()
+    filters = fields.Dict()
+    window_minutes = fields.Int()
+    threshold = fields.Int()
+    interval = fields.Str()
+    sensitivity = fields.Float()
+    min_count = fields.Int()
+    cooldown_minutes = fields.Int()
+    webhook_url = fields.Str()
+    email = fields.Str()
+    created_at = fields.DateTime()
+    last_checked_at = fields.DateTime(allow_none=True)
+    last_triggered_at = fields.DateTime(allow_none=True)
+    last_value = fields.Int(allow_none=True)
+
+
+class AlertSchema(Schema):
+    id = fields.Function(lambda d: str(d["_id"]), dump_only=True)
+    rule_id = fields.Function(lambda d: str(d["rule_id"]))
+    rule_name = fields.Str()
+    type = fields.Str()
+    severity = fields.Str()
+    message = fields.Str()
+    value = fields.Int(allow_none=True)
+    link = fields.Str(metadata={"description": "Lien vers les logs concernés"})
+    triggered_at = fields.DateTime()
+    acknowledged = fields.Bool()
+    acknowledged_at = fields.DateTime(allow_none=True)
+    acknowledged_by = fields.Str(allow_none=True)
+    notifications = fields.List(fields.Dict())
+
+
+class AlertQuerySchema(Schema):
+    status = fields.Str(load_default="all", validate=validate.OneOf(["all", "open", "acknowledged"]))
+    severity = fields.Str(validate=validate.OneOf(SEVERITIES))
+
+
+class AlertListSchema(Schema):
+    open = fields.Int(metadata={"description": "Nombre d'alertes non acquittées"})
+    alerts = fields.List(fields.Nested(AlertSchema))
+
+
+class RuleTestSchema(Schema):
+    triggered = fields.Bool()
+    value = fields.Int(allow_none=True)
+    message = fields.Str()
+    link = fields.Str()
+
+
+class CheckReportSchema(Schema):
+    checked = fields.Int()
+    triggered = fields.Int()
+    report = fields.List(fields.Dict())
+
+
+# ---------- Anomalies, erreurs fréquentes, abandons ----------
+class AnomalyQuerySchema(Schema):
+    days = fields.Int(load_default=30, validate=validate.OneOf([1, 7, 30, 90]))
+    interval = fields.Str(load_default="1h", validate=validate.OneOf(ANOMALY_INTERVALS))
+    sensitivity = fields.Float(load_default=3.5, validate=validate.Range(1, 20))
+    min_count = fields.Int(load_default=10, validate=validate.Range(1, 100_000))
+    service = fields.Str()
+
+
+class AnomalyResultSchema(Schema):
+    interval = fields.Str()
+    sensitivity = fields.Float()
+    min_count = fields.Int()
+    window = fields.Int(metadata={"description": "Nombre d'intervalles précédents servant de référence"})
+    series = fields.List(fields.Dict(), metadata={"description": "Erreurs, valeur attendue, seuil et score par intervalle"})
+    incidents = fields.List(fields.Dict(), metadata={"description": "Pics anormaux regroupés"})
+
+
+class ErrorsQuerySchema(Schema):
+    days = fields.Int(load_default=7, validate=validate.OneOf([1, 7, 30]))
+
+
+class ErrorsSchema(Schema):
+    days = fields.Int()
+    total_errors = fields.Int()
+    previous_total = fields.Int()
+    errors = fields.List(fields.Dict())
+    by_service = fields.List(fields.Dict())
+    cached = fields.Bool()
+
+
+class AbandonmentSchema(Schema):
+    days = fields.Int()
+    abandons = fields.Int()
+    adds_to_cart = fields.Int()
+    abandonment_rate = fields.Float()
+    lost_revenue = fields.Float(metadata={"description": "Valeur des paniers abandonnés (TND)"})
+    average_abandoned_cart = fields.Float()
+    peak_hour = fields.Int(allow_none=True)
+    by_hour = fields.List(fields.Int())
+    by_day = fields.List(fields.Dict())
+    products = fields.List(fields.Dict())
+    countries = fields.List(fields.Dict())
+    cached = fields.Bool()

@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Anomalies{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+  <div>
+    <div class="lm-crumb">Accueil / Administration / Anomalies</div>
+    <h1 class="lm-page-title">Détection d'anomalies</h1>
+    <div class="text-muted small">Pics anormaux du nombre d'erreurs (ERROR + CRITICAL), comparés à la médiane des 24 intervalles précédents (module I).</div>
+  </div>
+  <a class="btn btn-outline-danger" id="make-rule" href="#"><i class="bi bi-bell-fill"></i> Créer une alerte avec ces réglages</a>
+</div>
+
+<form class="lm-card mb-3" id="params">
+  <div class="row g-3 align-items-end">
+    <div class="col-sm-6 col-lg-2"><label class="form-label small fw-semibold">Période</label>
+      <select class="form-select" name="days"><option value="1">24 heures</option><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="90">90 jours</option></select></div>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small fw-semibold">Intervalle</label>
+      <select class="form-select" name="interval"><option value="5m">5 minutes</option><option value="15m">15 minutes</option><option value="1h" selected>1 heure</option></select></div>
+    <div class="col-sm-6 col-lg-3"><label class="form-label small fw-semibold">Sensibilité : <span id="sens-val">3,5</span></label>
+      <input type="range" class="form-range" name="sensitivity" min="2" max="8" step="0.5" value="3.5">
+      <div class="d-flex justify-content-between small text-muted"><span>plus d'alertes</span><span>moins d'alertes</span></div></div>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small fw-semibold">Minimum d'erreurs</label>
+      <input type="number" class="form-control" name="min_count" min="1" value="10"></div>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small fw-semibold">Service</label>
+      <select class="form-select" name="service"><option value="">Tous</option></select></div>
+    <div class="col-sm-6 col-lg-1"><button class="btn btn-primary w-100" type="submit"><i class="bi bi-search"></i></button></div>
+  </div>
+</form>
+
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#EB5757"><i class="bi bi-activity icon"></i>
+    <div class="label">Incidents détectés</div><div class="value" id="k-incidents">—</div><div class="hint" id="k-incidents-hint">&nbsp;</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#9B1C1C"><i class="bi bi-graph-up-arrow icon"></i>
+    <div class="label">Plus gros pic</div><div class="value" id="k-peak">—</div><div class="hint" id="k-peak-hint">&nbsp;</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" style="--kpi:#2F80ED"><i class="bi bi-bar-chart icon"></i>
+    <div class="label">Niveau habituel</div><div class="value" id="k-normal">—</div><div class="hint" id="k-normal-hint">erreurs par intervalle (médiane)</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="lm-card lm-kpi" id="k-now-card" style="--kpi:#27AE60"><i class="bi bi-heart-pulse icon"></i>
+    <div class="label">Dernier intervalle</div><div class="value" id="k-now">—</div><div class="hint" id="k-now-hint">&nbsp;</div></div></div>
+</div>
+
+<div class="lm-card mb-3">
+  <div class="d-flex align-items-center mb-2">
+    <h2 class="card-title m-0">Erreurs par intervalle</h2>
+    <span class="small text-muted ms-3"><i class="bi bi-hand-index"></i> cliquez sur un point rouge pour voir les logs</span>
+  </div>
+  <div style="height:330px"><canvas id="chart"></canvas></div>
+</div>
+
+<div class="lm-card p-0">
+  <div class="px-3 py-2 border-bottom"><h2 class="card-title m-0">Incidents (pics anormaux regroupés)</h2></div>
+  <div class="table-responsive"><table class="table lm-table table-hover mb-0">
+    <thead><tr><th>Début</th><th>Durée</th><th>Gravité</th><th>Erreurs</th><th>Pic / attendu</th><th>Score</th><th>Service principal</th><th>Erreur la plus fréquente</th><th class="text-end">Analyse</th></tr></thead>
+    <tbody id="incidents"><tr><td colspan="9" class="lm-empty">Chargement…</td></tr></tbody>
+  </table></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const form = document.getElementById("params");
+const MIN = { "5m": 5, "15m": 15, "1h": 60 };
+let chart, result;
+
+function logsUrl(start, end, service) {
+  const p = new URLSearchParams([["level", "ERROR"], ["level", "CRITICAL"], ["date_from", start], ["date_to", end]]);
+  if (service) p.set("service", service);
+  return "/logs?" + p.toString();
+}
+function duration(start, end) {
+  const m = Math.round((new Date(end) - new Date(start)) / 60000);
+  return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? " " + (m % 60) + " min" : ""}` : `${m} min`;
+}
+
+async function load() {
+  const p = new URLSearchParams(new FormData(form));
+  if (!p.get("service")) p.delete("service");
+  if (p.get("interval") === "5m" && +p.get("days") > 7) { form.days.value = "7"; p.set("days", "7"); LM.toast("Intervalle de 5 min : période limitée à 7 jours.", "info"); }
+  document.getElementById("make-rule").href = `/alertes?new=anomaly&interval=${p.get("interval")}&sensitivity=${p.get("sensitivity")}&min_count=${p.get("min_count")}`;
+  result = await LM.api("/api/v1/stats/anomalies?" + p.toString());
+  const s = result.series, inc = result.incidents, minutes = MIN[result.interval];
+
+  // Indicateurs
+  document.getElementById("k-incidents").textContent = inc.length;
+  document.getElementById("k-incidents-hint").textContent = `${inc.filter(i => i.severity === "critical").length} critique(s)`;
+  const top = inc.reduce((a, b) => (!a || b.peak > a.peak ? b : a), null);
+  document.getElementById("k-peak").textContent = top ? LM.num(top.peak) : "—";
+  document.getElementById("k-peak-hint").textContent = top ? `le ${LM.date(top.peak_at, false)} (attendu ≈ ${LM.num(top.expected, 1)})` : "aucun pic";
+  const sorted = s.map(x => x.errors).sort((a, b) => a - b);
+  document.getElementById("k-normal").textContent = sorted.length ? LM.num(sorted[Math.floor(sorted.length / 2)]) : "—";
+  const last = s[s.length - 1];
+  const nowCard = document.getElementById("k-now-card");
+  if (last) {
+    document.getElementById("k-now").textContent = last.anomaly ? "Anormal" : "Normal";
+    document.getElementById("k-now-hint").textContent = `${last.errors} erreur(s), score ${LM.num(last.score, 1)}`;
+    nowCard.style.setProperty("--kpi", last.anomaly ? "#EB5757" : "#27AE60");
+  }
+
+  // Graphique : erreurs, valeur attendue, seuil d'anomalie, points anormaux
+  const labels = s.map(x => new Date(x.t).toLocaleString("fr-FR", minutes >= 60 && s.length > 48
+      ? { day: "2-digit", month: "2-digit", hour: "2-digit" } : { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }));
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById("chart"), {
+    data: { labels, datasets: [
+      { type: "line", label: "Erreurs", data: s.map(x => x.errors), borderColor: LM.colors.accent, backgroundColor: "rgba(47,128,237,.08)",
+        fill: true, pointRadius: 0, borderWidth: 1.5, tension: .2, order: 3 },
+      { type: "line", label: "Niveau attendu (médiane)", data: s.map(x => x.expected), borderColor: LM.colors.ok, pointRadius: 0, borderWidth: 1.5, order: 2 },
+      { type: "line", label: "Seuil d'anomalie", data: s.map(x => Math.max(x.upper, result.min_count)), borderColor: LM.colors.warn,
+        borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5, order: 2 },
+      { type: "line", label: "Anomalie", data: s.map(x => x.anomaly ? x.errors : null), showLine: false,
+        backgroundColor: LM.colors.danger, borderColor: "#fff", pointRadius: 6, pointHoverRadius: 8, order: 1 },
+    ] },
+    options: {
+      maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      scales: { x: { ticks: { maxTicksLimit: 14, maxRotation: 0 } }, y: { beginAtZero: true } },
+      plugins: { tooltip: { callbacks: { afterBody: items => {
+        const x = s[items[0].dataIndex]; return [`Score : ${LM.num(x.score, 2)}`, x.anomaly ? "⚠ ANOMALIE" : ""];
+      } } } },
+      onClick: (evt, els) => {
+        if (!els.length) return;
+        const x = s[els[0].index]; if (!x.anomaly) return;
+        const end = new Date(new Date(x.t).getTime() + minutes * 60000).toISOString();
+        location.href = logsUrl(x.t, end, form.service.value);
+      },
+    },
+  });
+
+  document.getElementById("incidents").innerHTML = inc.length ? inc.map(i => `
+    <tr>
+      <td class="text-nowrap">${LM.date(i.start, false)}</td>
+      <td class="text-nowrap">${duration(i.start, i.end)}</td>
+      <td>${LM.severity(i.severity)}</td>
+      <td><b>${LM.num(i.errors)}</b></td>
+      <td class="text-nowrap">${LM.num(i.peak)} <span class="text-muted">/ ${LM.num(i.expected, 1)}</span></td>
+      <td>${LM.num(i.score, 1)}</td>
+      <td>${i.service ? `<span class="chip">${LM.esc(i.service)}</span>` : "—"}</td>
+      <td class="msg" title="${LM.esc(i.message)}">${LM.esc(i.message || "—")}</td>
+      <td class="text-end"><a class="btn btn-sm btn-outline-primary text-nowrap" href="${logsUrl(i.start, i.end, form.service.value)}"><i class="bi bi-search"></i> Voir les logs</a></td>
+    </tr>`).join("") : '<tr><td colspan="9" class="lm-empty"><i class="bi bi-check-circle fs-3 d-block mb-2 text-success"></i>Aucun pic anormal sur cette période.</td></tr>';
+}
+
+form.addEventListener("submit", e => { e.preventDefault(); load().catch(err => LM.toast(err.message, "danger")); });
+form.addEventListener("change", e => { if (e.target.name !== "sensitivity") load().catch(err => LM.toast(err.message, "danger")); });
+form.sensitivity.addEventListener("input", () => document.getElementById("sens-val").textContent = LM.num(+form.sensitivity.value, 1));
+form.sensitivity.addEventListener("change", () => load().catch(err => LM.toast(err.message, "danger")));
+LM.api("/api/v1/stats/breakdown").then(b => b.services.forEach(s => form.service.add(new Option(s.key, s.key)))).catch(() => {});
+load().catch(err => LM.toast(err.message, "danger"));
+</script>
+{% endblock %}

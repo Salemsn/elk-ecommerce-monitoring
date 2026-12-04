@@ -13,8 +13,12 @@
     ('web.index', 'bi-grid-1x2', 'Tableau de bord', None),
     ('web.logs', 'bi-list-ul', 'Logs', None),
     ('web.history', 'bi-clock-history', 'Historique', None),
+    ('web.abandons', 'bi-cart-x', 'Abandons de panier', None),
 ] %}
 {% set admin_nav = [
+    ('web.alerts', 'bi-bell', 'Alertes', 'alerts'),
+    ('web.anomalies', 'bi-activity', 'Anomalies', None),
+    ('web.errors', 'bi-bug', 'Erreurs fréquentes', None),
     ('web.import_page', 'bi-cloud-arrow-up', 'Importation', None),
     ('web.users', 'bi-people', 'Utilisateurs', None),
 ] %}
@@ -29,10 +33,9 @@
     {% endfor %}
     {% if current_user.is_admin %}
       <li class="section">Administration</li>
-      {% for endpoint, icon, label, _ in admin_nav %}
-        <li><a href="{{ url_for(endpoint) }}" class="{{ 'active' if request.endpoint == endpoint }}"><i class="bi {{ icon }}"></i>{{ label }}</a></li>
+      {% for endpoint, icon, label, badge in admin_nav %}
+        <li><a href="{{ url_for(endpoint) }}" class="{{ 'active' if request.endpoint == endpoint }}"><i class="bi {{ icon }}"></i>{{ label }}{% if badge %}<span class="lm-badge d-none" id="lm-alert-badge"></span>{% endif %}</a></li>
       {% endfor %}
-      <li><a class="disabled" href="#"><i class="bi bi-bell"></i>Alertes<span class="soon">Sprint 6</span></a></li>
     {% endif %}
     <li class="section">Outils</li>
     <li><a href="http://localhost:5601" target="_blank" rel="noopener"><i class="bi bi-bar-chart-line"></i>Kibana<i class="bi bi-box-arrow-up-right ms-auto small"></i></a></li>

@@ -109,3 +109,19 @@ a { color: var(--lm-accent); }
   .lm-burger { display: inline-block; }
   .lm-topbar form { display: none; }
 }
+
+/* Sprint 6 : alertes et anomalies */
+.lm-badge { margin-left: auto; min-width: 20px; padding: .05rem .4rem; border-radius: 10px; background: #EB5757;
+  color: #fff; font-size: .7rem; font-weight: 700; text-align: center; }
+.sev { display: inline-block; padding: .15rem .55rem; border-radius: 20px; font-size: .72rem; font-weight: 700; }
+.sev-critical { background: #FDECEC; color: #B42318; }
+.sev-warning { background: #FFF4E5; color: #B54708; }
+.sev-info { background: #EAF2FD; color: #1D5FBF; }
+.alert-row.open { background: #FFFBF5; }
+.alert-row.open td:first-child { box-shadow: inset 3px 0 0 #EB5757; }
+.spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; }
+.spark span { width: 5px; background: #EB5757; border-radius: 1px; opacity: .75; }
+.trend-up { color: #B42318; font-weight: 600; }
+.trend-down { color: #1E8E5A; font-weight: 600; }
+.lm-tabs .nav-link { color: #555; }
+.lm-tabs .nav-link.active { color: var(--lm-accent); font-weight: 600; }

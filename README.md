@@ -94,6 +94,11 @@ les doublons en cas de réimport. Des fichiers d'exemple sont fournis dans `data
 | GET / POST | `/api/v1/files`, GET `/api/v1/files/{id}` | admin | Import CSV / JSON / TXT, validation, aperçu, statut d'indexation |
 | GET | `/api/v1/stats/summary`, `/timeline`, `/breakdown` | tous | KPI, évolution, répartition, Top 10 des erreurs |
 | GET | `/api/v1/stats/business?days=7\|30\|90\|365` | tous | Indicateurs commerciaux : conversion, panier moyen, abandon, paiements, entonnoir |
+| GET | `/api/v1/stats/errors?days=1\|7\|30` | tous | Erreurs fréquentes et leur tendance (US07) |
+| GET | `/api/v1/stats/abandonment?days=…` | tous | Analyse des abandons de panier (US12) |
+| GET | `/api/v1/stats/anomalies` | admin | Détection des pics anormaux d'erreurs (module I) |
+| GET · POST | `/api/v1/alerts`, `/alerts/check`, `/alerts/{id}/ack`, `/alerts/ack-all` | admin | Alertes déclenchées, vérification immédiate, acquittement |
+| GET · POST · PATCH · DELETE | `/api/v1/alerts/rules`, `/alerts/rules/{id}`, `/alerts/rules/{id}/test` | admin | Règles d'alerte (seuil ou anomalie) |
 | GET / POST / PATCH | `/api/v1/users` | admin | Comptes clients et catégories autorisées |
 | GET | `/api/v1/search-history` | tous | Mes dernières recherches (MongoDB) |
 
@@ -110,9 +115,30 @@ Un client ne voit que les catégories de logs autorisées pour son compte.
 | `/import` | admin | Glisser-déposer, barre de progression, aperçu, liste des fichiers et statut |
 | `/utilisateurs` | admin | Création des clients, catégories autorisées, activation |
 
+| `/alertes` | admin | Alertes déclenchées (acquittement) et règles d'alerte (création, test, activation) |
+| `/anomalies` | admin | Courbe des erreurs, seuil d'anomalie, incidents détectés, lien vers les logs |
+| `/erreurs` | admin | Erreurs les plus fréquentes, part, évolution, services touchés (US07) |
+| `/abandons` | tous | Taux d'abandon, valeur perdue, produits, heures et pays (US12) |
+
 Bootstrap 5, Bootstrap Icons et Chart.js sont inclus dans `webapp/app/static/vendor/` : l'interface fonctionne sans Internet.
 
 Format TXT accepté (une ligne par log) : `2026-11-19T10:42:13Z ERROR [payment] Payment gateway timeout`.
+
+### Alertes et détection d'anomalies (Sprint 6)
+
+- **Worker** (`alert-worker`, fichier `webapp/worker.py`) : toutes les 60 s (`ALERT_CHECK_INTERVAL`), il évalue les règles actives,
+  enregistre les alertes dans MongoDB (`alerts`) et notifie. Un délai de silence (*cooldown*) évite les doublons.
+- **Règle « seuil »** : au moins N logs correspondant aux filtres (niveau, service, catégorie, type, mots) en X minutes.
+- **Règle « anomalie »** : le dernier intervalle (5 min, 15 min ou 1 h) dépasse nettement la médiane des 24 intervalles
+  précédents : `score = (valeur − médiane) / (1,4826 × MAD)` ≥ sensibilité (3,5 par défaut) et au moins N erreurs.
+  La médiane et le MAD ne sont pas faussés par un pic passé, contrairement à la moyenne et à l'écart-type.
+- **Notifications** : webhook Discord/Slack (`WEBHOOK_URL` ou par règle) et e-mail SMTP (`SMTP_HOST`…), tous facultatifs.
+- 3 règles sont créées au premier démarrage. Démonstration en direct : `bash scripts/demo_alerte.sh` simule une panne de paiement.
+
+### Kibana
+
+`bash kibana/setup-kibana.sh` crée la vue de données « Logs e-commerce » et importe le dashboard exporté
+(`kibana/dashboard-ecommerce.ndjson`). Construction du dashboard : voir `docs/kibana-dashboard.md`.
 
 ### Tests
 
