@@ -67,10 +67,11 @@ def _check_record(rec, where, errors):
         errors.append(f"{where} : niveau inconnu « {rec['level']} »")
 
 
-def inspect_file(raw, ext):
+def inspect_file(raw, ext, collect=None):
     """Valide le contenu (RM06, RM07) et renvoie (contenu_normalisé, nb_lignes, aperçu).
 
     Lève FileValidationError avec la liste des erreurs détectées (RM10).
+    Si « collect » est une liste, chaque log valide y est ajouté (dict) pour calculer les métadonnées.
     """
     text = _decode(raw)
     if not text.strip():
@@ -91,7 +92,10 @@ def inspect_file(raw, ext):
             if len(row) != len(CSV_COLUMNS):
                 errors.append(f"Ligne {i} : {len(row)} colonnes au lieu de {len(CSV_COLUMNS)}")
             else:
-                _check_record(dict(zip(CSV_COLUMNS, row)), f"Ligne {i}", errors)
+                rec = dict(zip(CSV_COLUMNS, row))
+                _check_record(rec, f"Ligne {i}", errors)
+                if collect is not None:
+                    collect.append(rec)
             if len(errors) >= MAX_REPORTED_ERRORS:
                 break
         preview = [header] + data[:PREVIEW_LINES]
@@ -124,6 +128,8 @@ def inspect_file(raw, ext):
                     break
         for i, rec in lines:
             _check_record(rec, f"Ligne {i}", errors)
+            if collect is not None:
+                collect.append(rec)
             if len(errors) >= MAX_REPORTED_ERRORS:
                 break
         keys = list(dict.fromkeys(k for _, r in lines[:PREVIEW_LINES] for k in r))
@@ -140,6 +146,8 @@ def inspect_file(raw, ext):
                 errors.append(f"Ligne {i} : format attendu « AAAA-MM-JJTHH:MM:SSZ NIVEAU [service] message »")
             else:
                 parsed.append(list(m.groups()))
+                if collect is not None:
+                    collect.append(dict(zip(["timestamp", "level", "service", "message"], m.groups())))
             if len(errors) >= MAX_REPORTED_ERRORS:
                 break
         preview = [["timestamp", "level", "service", "message"]] + parsed[:PREVIEW_LINES]
@@ -154,6 +162,67 @@ def inspect_file(raw, ext):
     return content, count, preview
 
 
+def _parse_ts(value):
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _counts(records, field, top=None):
+    out = {}
+    for r in records:
+        v = str(r.get(field) or "").strip()
+        if v:
+            out[v] = out.get(v, 0) + 1
+    items = sorted(out.items(), key=lambda kv: -kv[1])
+    return dict(items[:top] if top else items)
+
+
+def _client_ip():
+    from flask import request
+    return (request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0]).strip()
+
+
+def _user_agent():
+    from flask import request
+    return (request.user_agent.string or "")[:200]
+
+
+def content_metadata(records, ext, columns):
+    """Métadonnées décrivant le contenu du fichier, calculées à l'import et stockées dans MongoDB."""
+    stamps = [t for t in (_parse_ts(r.get("timestamp")) for r in records) if t]
+    start, end = (min(stamps), max(stamps)) if stamps else (None, None)
+    levels = _counts([{**r, "level": str(r.get("level", "")).upper()} for r in records], "level")
+    errors = levels.get("ERROR", 0) + levels.get("CRITICAL", 0)
+    orders = [r for r in records if r.get("event_type") == "order_created"]
+    revenue = 0.0
+    for r in orders:
+        try:
+            revenue += float(r.get("amount") or 0)
+        except (TypeError, ValueError):
+            pass
+    distinct = lambda f: len({r.get(f) for r in records if r.get(f)})
+    return {
+        "encoding": "UTF-8",
+        "columns": columns,
+        "period": {"start": start, "end": end,
+                   "duration_hours": round((end - start).total_seconds() / 3600, 2) if stamps else None},
+        "levels": levels,
+        "errors": errors,
+        "error_rate": round(100 * errors / len(records), 2) if records else 0.0,
+        "categories": _counts(records, "category"),
+        "services": _counts(records, "service"),
+        "event_types": _counts(records, "event_type", top=10),
+        "sessions": distinct("session_id"),
+        "users": distinct("user_id"),
+        "client_ips": distinct("client_ip"),
+        "orders": len(orders),
+        "revenue": round(revenue, 2),
+    }
+
+
 def save_upload(storage, user, force=False):
     """Valide puis enregistre un fichier envoyé par l'administrateur (US03)."""
     filename = os.path.basename(storage.filename or "")
@@ -166,7 +235,8 @@ def save_upload(storage, user, force=False):
     if len(raw) > max_bytes:
         raise FileValidationError(f"Fichier trop volumineux (max {max_bytes // 1024 // 1024} Mo).", status=413)
 
-    content, count, preview = inspect_file(raw, ext)
+    records = []
+    content, count, preview = inspect_file(raw, ext, collect=records)
     sha = hashlib.sha256(raw).hexdigest()
     previous = db().files.find_one({"sha256": sha})
     if previous and not force:
@@ -204,6 +274,11 @@ def save_upload(storage, user, force=False):
         "status_message": "En attente de traitement par Logstash",
         "preview": preview,
         "last_change_at": _now(),
+        # Métadonnées de l'envoi et du contenu (consultables dans MongoDB, collection « files »)
+        "uploaded_by_email": user.email,
+        "upload": {"client_ip": _client_ip(), "user_agent": _user_agent(), "mime_type": storage.mimetype or "",
+                   "reimport": bool(previous)},
+        "metadata": content_metadata(records, ext, preview[0] if preview else []),
     }
     db().files.insert_one(doc)
     return doc

@@ -161,7 +161,31 @@ async function showFile(id) {
       <div class="col-md-3"><div class="text-muted">Logs indexés</div><b>${LM.num(f.logs_count)} / ${LM.num(f.expected_count)}</b> · ${f.errors_count} erreur(s)</div>
       <div class="col-md-3"><div class="text-muted">Import</div>${LM.date(f.uploaded_at)}<br>Indexé : ${LM.date(f.indexed_at)}</div>
       <div class="col-md-3"><div class="text-muted">Empreinte SHA-256</div><span class="mono small text-break">${LM.esc(f.sha256)}</span></div>
-    </div>${previewTable(f.preview)}`;
+    </div>${metadataBlock(f)}${previewTable(f.preview)}`;
+}
+
+function metadataBlock(f) {
+  const m = f.metadata;
+  if (!m) return '<div class="alert alert-light small">Fichier importé avant l\'enregistrement des métadonnées détaillées.</div>';
+  const chips = obj => Object.entries(obj || {}).map(([k, v]) => `<span class="chip">${LM.esc(k)} : ${LM.num(v)}</span>`).join(" ") || "—";
+  const lv = Object.entries(m.levels || {}).map(([k, v]) => `${LM.level(k)} ${LM.num(v)}`).join(" &nbsp;");
+  const u = f.upload || {};
+  const rows = [
+    ["Période couverte", m.period && m.period.start ? `${LM.date(m.period.start)} → ${LM.date(m.period.end)} <span class="text-muted">(${LM.num(m.period.duration_hours, 1)} h)</span>` : "—"],
+    ["Niveaux", lv || "—"],
+    ["Erreurs", `${LM.num(m.errors)} (${LM.num(m.error_rate, 1)} % des logs)`],
+    ["Catégories", chips(m.categories)],
+    ["Services", chips(m.services)],
+    ["Types d'événement (top 10)", chips(m.event_types)],
+    ["Sessions / utilisateurs / IP", `${LM.num(m.sessions)} / ${LM.num(m.users)} / ${LM.num(m.client_ips)}`],
+    ["Commandes", `${LM.num(m.orders)} · ${LM.num(m.revenue, 2)} TND`],
+    ["Colonnes", (m.columns || []).map(c => `<span class="mono small">${LM.esc(c)}</span>`).join(", ")],
+    ["Importé par", `${LM.esc(f.uploaded_by_email || "—")} depuis ${LM.esc(u.client_ip || "—")}${u.reimport ? ' <span class="chip">réimport</span>' : ""}`],
+    ["Navigateur", `<span class="small text-muted">${LM.esc(u.user_agent || "—")}</span>`],
+  ];
+  return `<h6 class="mt-2"><i class="bi bi-database"></i> Métadonnées enregistrées dans MongoDB</h6>
+    <table class="table table-sm small mb-3">${rows.map(([k, v]) => `<tr><th class="text-muted fw-normal" style="width:220px">${k}</th><td>${v}</td></tr>`).join("")}</table>
+    <h6><i class="bi bi-table"></i> Aperçu</h6>`;
 }
 
 drop.addEventListener("click", () => input.click());

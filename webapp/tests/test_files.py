@@ -120,3 +120,17 @@ def test_list_files(admin_client):
     upload(admin_client, "a.csv", CSV_OK)
     r = admin_client.get("/api/v1/files?status=pending")
     assert r.json["total"] == 1 and "preview" not in r.json["results"][0]
+
+
+def test_upload_stores_content_metadata_in_mongodb(admin_client, clients):
+    import io as _io
+    r = admin_client.post("/api/v1/files", data={"file": (_io.BytesIO(CSV_OK), "meta.csv")},
+                          content_type="multipart/form-data")
+    assert r.status_code == 201
+    doc = clients["db"].files.find_one({"original_name": "meta.csv"})
+    m = doc["metadata"]
+    assert m["columns"] == CSV_COLUMNS and m["encoding"] == "UTF-8"
+    assert m["period"]["start"] <= m["period"]["end"] and sum(m["levels"].values()) == doc["expected_count"]
+    assert doc["uploaded_by_email"] == "admin@test.tn" and "client_ip" in doc["upload"]
+    api = admin_client.get(f"/api/v1/files/{doc['_id']}").json
+    assert api["metadata"]["period"]["start"].endswith("Z") and api["metadata"]["levels"]

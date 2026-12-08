@@ -1,5 +1,5 @@
 """Schémas marshmallow : validation des paramètres et documentation OpenAPI."""
-from datetime import timezone
+from datetime import datetime, timezone
 
 from flask_smorest.fields import Upload
 from marshmallow import Schema, fields, validate
@@ -150,7 +150,21 @@ class FileSchema(Schema):
     logs_count = fields.Int()
     errors_count = fields.Int()
     indexed_at = fields.DateTime()
+    uploaded_by_email = fields.Str()
+    upload = fields.Dict(metadata={"description": "Adresse IP, navigateur, type MIME, réimport"})
+    metadata = fields.Method("dump_metadata",
+                             metadata={"description": "Contenu : période, niveaux, services, sessions, commandes…"})
     preview = fields.List(fields.List(fields.Str()))
+
+    def dump_metadata(self, doc):
+        def iso(v):
+            if isinstance(v, datetime):
+                v = v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+                return v.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            if isinstance(v, dict):
+                return {k: iso(x) for k, x in v.items()}
+            return v
+        return iso(doc.get("metadata"))
 
 
 class FileSummarySchema(FileSchema):
