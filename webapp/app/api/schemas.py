@@ -114,6 +114,8 @@ class LogPageSchema(Schema):
     pages = fields.Int()
     took_ms = fields.Int()
     cached = fields.Bool(metadata={"description": "true si le résultat vient du cache Redis"})
+    expansions = fields.List(fields.Dict(), metadata={
+        "description": "Mots étendus par la recherche plein texte (synonymes français/anglais, fautes de frappe)"})
     results = fields.List(fields.Nested(LogSchema))
 
 

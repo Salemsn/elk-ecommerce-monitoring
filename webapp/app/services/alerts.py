@@ -16,6 +16,8 @@ from pymongo.errors import DuplicateKeyError
 from ..extensions import db, es
 from . import anomalies
 from .notify import notify
+from .realtime import publish
+from .text_search import expand_query
 
 SEVERITIES = ["info", "warning", "critical"]
 RULE_TYPES = ["threshold", "anomaly"]
@@ -161,7 +163,8 @@ def _count(filters, start, end):
             query.append({"term": {key: filters[key]}})
     must = []
     if filters.get("q"):
-        must.append({"simple_query_string": {"query": filters["q"], "fields": ["message"], "default_operator": "and"}})
+        must.append({"simple_query_string": {"query": expand_query(filters["q"])[0], "fields": ["message"],
+                                             "default_operator": "and", "lenient": True}})
     return es().count(index=current_app.config["LOGS_INDEX_PATTERN"],
                       query={"bool": {"filter": query, "must": must}})["count"]
 
@@ -222,12 +225,19 @@ def check_rules(now=None, send=True):
         alert["notifications"] = notify(alert, rule) if send else []
         alert["_id"] = db().alerts.insert_one(alert).inserted_id
         db().alert_rules.update_one({"_id": rule["_id"]}, {"$set": {"last_triggered_at": now}})
+        _broadcast_alert(alert)
         report.append({"rule": rule["name"], "status": "triggered", "value": result["value"],
                        "alert_id": str(alert["_id"])})
     return report
 
 
 # ------------------------------- Alertes déclenchées -------------------------------
+def _broadcast_alert(alert):
+    """Pousse la nouvelle alerte aux navigateurs ouverts (WebSocket), au même format que l'API."""
+    from ..api.schemas import AlertSchema
+    publish("alert", alert=AlertSchema().dump(alert), open=open_count())
+
+
 def list_alerts(status=None, severity=None, limit=100):
     query = {}
     if status == "open":
@@ -249,9 +259,12 @@ def acknowledge(alert_id, user):
         raise AlertError("Alerte introuvable", 404)
     db().alerts.update_one({"_id": alert["_id"]}, {"$set": {
         "acknowledged": True, "acknowledged_at": _now(), "acknowledged_by": user.email}})
+    publish("ack", ids=[str(alert["_id"])], open=open_count())
     return db().alerts.find_one({"_id": alert["_id"]})
 
 
 def acknowledge_all(user):
-    return db().alerts.update_many({"acknowledged": False}, {"$set": {
+    n = db().alerts.update_many({"acknowledged": False}, {"$set": {
         "acknowledged": True, "acknowledged_at": _now(), "acknowledged_by": user.email}}).modified_count
+    publish("ack", ids="all", open=open_count())
+    return n

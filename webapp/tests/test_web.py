@@ -64,3 +64,11 @@ def test_history_dates_are_iso(admin_client):
     admin_client.get("/api/v1/logs?q=x&date_from=2026-11-01T00:00:00Z")
     f = admin_client.get("/api/v1/search-history").json[0]["filters"]
     assert f["date_from"] == "2026-11-01T00:00:00Z"
+
+
+def test_kibana_page_embeds_dashboard(admin_client, client_user):
+    html = admin_client.get("/kibana").get_data(as_text=True)
+    assert '<iframe id="kibana"' in html and "embed=true" in html
+    assert "/app/dashboards#/view/2ab7506a-5d0a-43fe-acf4-9a001caf1765" in html
+    assert client_user.get("/kibana").status_code == 403           # Kibana voit tous les logs : admin seulement
+    assert 'href="/kibana"' not in client_user.get("/").get_data(as_text=True)

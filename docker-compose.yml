@@ -111,6 +111,8 @@ services:
         condition: service_healthy
       mongodb:
         condition: service_healthy
+      redis:
+        condition: service_healthy   # diffusion des alertes en temps réel (Redis pub/sub)
 
   # Outil ponctuel (non démarré par « up ») : génération de logs de test.
   # Usage : docker compose run --rm generator --count 20000 --days 30

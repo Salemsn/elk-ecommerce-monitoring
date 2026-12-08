@@ -37,10 +37,10 @@
         <li><a href="{{ url_for(endpoint) }}" class="{{ 'active' if request.endpoint == endpoint }}"><i class="bi {{ icon }}"></i>{{ label }}{% if badge %}<span class="lm-badge d-none" id="lm-alert-badge"></span>{% endif %}</a></li>
       {% endfor %}
     {% endif %}
-    <li class="section">Outils</li>
-    <li><a href="http://localhost:5601" target="_blank" rel="noopener"><i class="bi bi-bar-chart-line"></i>Kibana<i class="bi bi-box-arrow-up-right ms-auto small"></i></a></li>
     {% if current_user.is_admin %}
-      <li><a href="/api/docs" target="_blank"><i class="bi bi-braces"></i>API (Swagger)<i class="bi bi-box-arrow-up-right ms-auto small"></i></a></li>
+    <li class="section">Outils</li>
+    <li><a href="{{ url_for('web.kibana') }}" class="{{ 'active' if request.endpoint == 'web.kibana' }}"><i class="bi bi-bar-chart-line"></i>Kibana</a></li>
+    <li><a href="/api/docs" target="_blank"><i class="bi bi-braces"></i>API (Swagger)<i class="bi bi-box-arrow-up-right ms-auto small"></i></a></li>
     {% endif %}
   </ul>
   <div class="lm-user">

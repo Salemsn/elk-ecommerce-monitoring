@@ -125,3 +125,6 @@ a { color: var(--lm-accent); }
 .trend-down { color: #1E8E5A; font-weight: 600; }
 .lm-tabs .nav-link { color: #555; }
 .lm-tabs .nav-link.active { color: var(--lm-accent); font-weight: 600; }
+
+.new-alert { animation: lm-flash 1s ease-in-out 3; }
+@keyframes lm-flash { 50% { background: #FDECEC; } }

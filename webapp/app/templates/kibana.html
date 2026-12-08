@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Kibana{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
+  <div>
+    <div class="lm-crumb">Accueil / Outils / Kibana</div>
+    <h1 class="lm-page-title">Dashboard Kibana — E-commerce Supervision</h1>
+    <div class="text-muted small">Visualisations Kibana sur l'index <span class="mono">logs-ecommerce-*</span>, intégrées dans l'application. Actualisation automatique toutes les 60 s.</div>
+  </div>
+  <div class="d-flex gap-2">
+    <button class="btn btn-outline-secondary" id="reload"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+    <a class="btn btn-outline-primary" href="{{ full_url }}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Ouvrir dans Kibana</a>
+  </div>
+</div>
+<div class="lm-card p-0 position-relative" style="overflow:hidden">
+  <div id="kb-loading" class="lm-empty position-absolute top-0 start-0 w-100"><span class="spinner-border spinner-border-sm me-2"></span>Chargement du dashboard Kibana…</div>
+  <iframe id="kibana" src="{{ embed_url }}" title="Dashboard Kibana" style="width:100%;height:calc(100vh - 190px);min-height:600px;border:0;display:block"></iframe>
+</div>
+<div class="small text-muted mt-2"><i class="bi bi-info-circle"></i> Si le dashboard reste vide : vérifiez que Kibana est démarré (<span class="mono">docker compose ps</span>) et que le dashboard a été importé (<span class="mono">bash kibana/setup-kibana.sh</span>).</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const frame = document.getElementById("kibana");
+frame.addEventListener("load", () => document.getElementById("kb-loading").remove(), { once: true });
+document.getElementById("reload").addEventListener("click", () => { frame.src = frame.src; });
+</script>
+{% endblock %}

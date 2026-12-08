@@ -58,6 +58,7 @@
     </div>
   </div>
   <input type="hidden" name="file_id" id="file_id">
+  <div id="expansions" class="small text-muted mt-2 d-none"></div>
 </form>
 
 <div class="lm-card p-0">
@@ -166,6 +167,11 @@ async function search(push = true) {
         <td class="msg" title="${LM.esc(l.message)}">${LM.esc(l.message)}</td>
         <td class="text-end"><button class="btn btn-sm btn-outline-primary" data-id="${LM.esc(l.id)}"><i class="bi bi-eye"></i> Détails</button></td>
       </tr>`).join("") : '<tr><td colspan="6" class="lm-empty"><i class="bi bi-search fs-3 d-block mb-2"></i>Aucun log ne correspond à ces critères.</td></tr>';
+    const ex = document.getElementById("expansions");
+    ex.classList.toggle("d-none", !(r.expansions && r.expansions.length));
+    ex.innerHTML = (r.expansions || []).length ? '<i class="bi bi-translate"></i> Recherche plein texte étendue : ' + r.expansions.map(e =>
+      e.synonyms.length ? `<b>${LM.esc(e.term)}</b> ≈ ${e.synonyms.slice(0, 4).map(LM.esc).join(", ")}${e.synonyms.length > 4 ? "…" : ""}`
+                        : `<b>${LM.esc(e.term)}</b> (fautes de frappe tolérées)`).join(" · ") : "";
     const start = r.total ? (r.page - 1) * r.size + 1 : 0, end = Math.min(r.page * r.size, r.total);
     document.getElementById("summary").innerHTML = `<b>${LM.num(r.total)}</b> résultat(s) · ${r.took_ms} ms${r.cached ? ' · <span title="Résultat servi par le cache Redis"><i class="bi bi-lightning-charge-fill text-warning"></i> cache</span>' : ""}`;
     document.getElementById("range").textContent = r.total ? `Affichage de ${LM.num(start)} à ${LM.num(end)} sur ${LM.num(r.total)}${r.total > 10000 ? " (navigation limitée aux 10 000 premiers)" : ""}` : "";

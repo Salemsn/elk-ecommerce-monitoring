@@ -55,6 +55,10 @@ class Config:
     SMTP_FROM = os.getenv("SMTP_FROM", "alertes@ecommerce.tn")
     SMTP_TLS = os.getenv("SMTP_TLS", "true").lower() == "true"
 
+    # Kibana intégré dans l'application (menu Outils → Kibana)
+    KIBANA_PUBLIC_URL = os.getenv("KIBANA_PUBLIC_URL", "http://localhost:5601")   # adresse vue par le navigateur
+    KIBANA_DASHBOARD_ID = os.getenv("KIBANA_DASHBOARD_ID", "2ab7506a-5d0a-43fe-acf4-9a001caf1765")
+
     # Sections affichées dans Swagger UI (« all » pour tout afficher).
     # Les routes non listées fonctionnent normalement mais ne sont pas documentées.
     API_DOCS_SECTIONS = os.getenv("API_DOCS_SECTIONS", "all")

@@ -107,6 +107,19 @@ def errors():
     return render_template("errors.html")
 
 
+@web_bp.route("/kibana")
+@admin_page
+def kibana():
+    """Dashboard Kibana « E-commerce — Supervision » affiché dans l'application (iframe)."""
+    from flask import current_app
+    base = current_app.config["KIBANA_PUBLIC_URL"].rstrip("/")
+    view = f"{base}/app/dashboards#/view/{current_app.config['KIBANA_DASHBOARD_ID']}"
+    period = "_g=(refreshInterval:(pause:!f,value:60000),time:(from:now-90d,to:now))"
+    return render_template("kibana.html",
+                           embed_url=f"{view}?embed=true&{period}&show-time-filter=true&show-query-input=true",
+                           full_url=f"{view}?{period}")
+
+
 @web_bp.route("/abandons")
 @login_required
 def abandons():

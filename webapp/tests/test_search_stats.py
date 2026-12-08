@@ -15,7 +15,7 @@ def test_build_query_with_filters():
     assert {"terms": {"level": ["ERROR", "CRITICAL"]}} in filters
     assert {"term": {"service": "payment"}} in filters
     assert {"range": {"@timestamp": {"gte": "2026-11-01T00:00:00+00:00"}}} in filters
-    assert q["bool"]["must"][0]["simple_query_string"]["query"] == "timeout"
+    assert q["bool"]["must"][0]["simple_query_string"]["query"].startswith("(timeout | ")  # + synonymes
 
 
 def test_client_is_restricted_to_allowed_categories():

@@ -124,6 +124,15 @@ Bootstrap 5, Bootstrap Icons et Chart.js sont inclus dans `webapp/app/static/ven
 
 Format TXT accepté (une ligne par log) : `2026-11-19T10:42:13Z ERROR [payment] Payment gateway timeout`.
 
+### Recherche plein texte bilingue
+
+La recherche (page Logs, `GET /api/v1/logs?q=…`) accepte le français et l'anglais : chaque mot est étendu à ses
+synonymes avant d'interroger Elasticsearch (`webapp/app/services/text_search.py`). « paiement échoué » cherche donc
+`(paiement | payment …) (échoué | failed | failure …)`. Accents, majuscules et pluriels sont ignorés, les petits mots
+(« de », « la »…) aussi, et une faute de frappe est tolérée sur les mots de 5 lettres et plus. Les phrases entre
+guillemets, les identifiants (ORD-100307) et les opérateurs (`|`, `-`, `*`) restent inchangés. La page Logs affiche
+les extensions appliquées.
+
 ### Alertes et détection d'anomalies (Sprint 6)
 
 - **Worker** (`alert-worker`, fichier `webapp/worker.py`) : toutes les 60 s (`ALERT_CHECK_INTERVAL`), il évalue les règles actives,
@@ -133,6 +142,9 @@ Format TXT accepté (une ligne par log) : `2026-11-19T10:42:13Z ERROR [payment] 
   précédents : `score = (valeur − médiane) / (1,4826 × MAD)` ≥ sensibilité (3,5 par défaut) et au moins N erreurs.
   La médiane et le MAD ne sont pas faussés par un pic passé, contrairement à la moyenne et à l'écart-type.
 - **Notifications** : webhook Discord/Slack (`WEBHOOK_URL` ou par règle) et e-mail SMTP (`SMTP_HOST`…), tous facultatifs.
+- **Temps réel (WebSocket)** : le worker publie chaque nouvelle alerte dans Redis (canal `lm:alerts`, pub/sub) ;
+  l'application web la pousse immédiatement aux navigateurs connectés sur `/ws/alerts` (flask-sock, gunicorn `gthread`).
+  Notification à l'écran, compteur du menu mis à jour, notification du navigateur si autorisée ; reconnexion automatique.
 - 3 règles sont créées au premier démarrage. Démonstration en direct : `bash scripts/demo_alerte.sh` simule une panne de paiement.
 
 ### Kibana

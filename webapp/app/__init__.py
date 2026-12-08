@@ -39,6 +39,8 @@ def create_app(test_config=None, clients=None):
         Session(app)
 
     login_manager.init_app(app)
+    from .services.realtime import sock
+    sock.init_app(app)  # WebSocket /ws/alerts (alertes en temps réel)
     login_manager.login_view = "auth.login"
     login_manager.login_message = "Veuillez vous connecter."
     login_manager.login_message_category = "info"

@@ -90,4 +90,42 @@ LM.severity = function (s) {
   const labels = { critical: "Critique", warning: "Avertissement", info: "Info" };
   return `<span class="sev sev-${LM.esc(s)}">${labels[s] || LM.esc(s)}</span>`;
 };
-document.addEventListener("DOMContentLoaded", () => { LM.refreshAlertBadge(); setInterval(LM.refreshAlertBadge, 60000); });
+
+// ---------- Alertes en temps réel (WebSocket /ws/alerts, administrateur) ----------
+LM.setAlertBadge = function (n) {
+  const badge = document.getElementById("lm-alert-badge");
+  if (!badge) return;
+  badge.textContent = n;
+  badge.classList.toggle("d-none", !n);
+};
+LM.realtime = { connected: false };
+LM.connectAlerts = function (delay = 1000) {
+  if (!document.getElementById("lm-alert-badge")) return;   // pas administrateur
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/alerts`);
+  let fallback = null;
+  const status = connected => {
+    LM.realtime.connected = connected;
+    document.dispatchEvent(new CustomEvent("lm:ws", { detail: { connected } }));
+  };
+  ws.onopen = () => { delay = 1000; status(true); };
+  ws.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (d.open !== undefined) LM.setAlertBadge(d.open);
+    if (d.event === "alert") {
+      const a = d.alert;
+      LM.toast(`🔔 Nouvelle alerte ${a.severity === "critical" ? "CRITIQUE" : ""} — ${a.rule_name} : ${a.message}`,
+               a.severity === "critical" ? "danger" : "warning");
+      if ("Notification" in window && Notification.permission === "granted")
+        new Notification("🔔 " + a.rule_name, { body: a.message, tag: a.id });
+      document.dispatchEvent(new CustomEvent("lm:alert", { detail: a }));
+    }
+    if (d.event === "ack") document.dispatchEvent(new CustomEvent("lm:ack", { detail: d }));
+  };
+  ws.onclose = () => {
+    status(false);
+    // Repli : on interroge l'API en attendant la reconnexion (1 s, 2 s, 4 s… jusqu'à 30 s)
+    LM.refreshAlertBadge();
+    setTimeout(() => LM.connectAlerts(Math.min(delay * 2, 30000)), delay);
+  };
+};
+document.addEventListener("DOMContentLoaded", () => LM.connectAlerts());

@@ -5,7 +5,11 @@
   <div>
     <div class="lm-crumb">Accueil / Administration / Alertes</div>
     <h1 class="lm-page-title">Alertes</h1>
-    <div class="text-muted small">Le worker vérifie les règles actives chaque minute et notifie par webhook ou e-mail (US08, module G).</div>
+    <div class="text-muted small">Le worker vérifie les règles actives chaque minute ; les nouvelles alertes arrivent ici en temps réel par WebSocket (US08, module G).</div>
+    <div class="small mt-1">
+      <span id="ws-status" class="chip"><i class="bi bi-circle-fill text-secondary"></i> Connexion temps réel…</span>
+      <button class="btn btn-link btn-sm p-0 ms-2 d-none" id="notif-btn"><i class="bi bi-bell"></i> Activer les notifications du navigateur</button>
+    </div>
   </div>
   <div class="d-flex gap-2">
     <button class="btn btn-outline-primary" id="check-now"><span class="spinner-border spinner-border-sm d-none me-1"></span><i class="bi bi-arrow-repeat"></i> Vérifier maintenant</button>
@@ -277,7 +281,28 @@ if (u.get("new") === "anomaly") {
                    interval: u.get("interval") || "5m", sensitivity: +(u.get("sensitivity") || 3.5), min_count: +(u.get("min_count") || 10), cooldown_minutes: 30 });
 }
 
+// ---------- temps réel ----------
+function wsStatus(connected) {
+  document.getElementById("ws-status").innerHTML = connected
+    ? '<i class="bi bi-circle-fill text-success"></i> Temps réel connecté (WebSocket)'
+    : '<i class="bi bi-circle-fill text-secondary"></i> Temps réel déconnecté — reconnexion…';
+}
+document.addEventListener("lm:ws", e => wsStatus(e.detail.connected));
+wsStatus(LM.realtime.connected);
+document.addEventListener("lm:alert", async e => {
+  await Promise.all([loadAlerts(), loadRules()]).catch(() => {});
+  const row = document.querySelector(`[data-ack="${e.detail.id}"]`);
+  if (row) { const tr = row.closest("tr"); tr.classList.add("new-alert"); setTimeout(() => tr.classList.remove("new-alert"), 4000); }
+});
+document.addEventListener("lm:ack", () => loadAlerts().catch(() => {}));   // acquittée depuis un autre onglet
+const notifBtn = document.getElementById("notif-btn");
+if ("Notification" in window && Notification.permission === "default") notifBtn.classList.remove("d-none");
+notifBtn.addEventListener("click", () => Notification.requestPermission().then(p => {
+  notifBtn.classList.add("d-none"); LM.toast(p === "granted" ? "Notifications du navigateur activées." : "Notifications refusées.", p === "granted" ? "success" : "warning");
+}));
+
 Promise.all([loadAlerts(), loadRules()]).catch(e => LM.toast(e.message, "danger"));
-setInterval(() => loadAlerts().catch(() => {}), 30000);
+// Filet de sécurité si le WebSocket est coupé : rafraîchissement toutes les 30 s
+setInterval(() => { if (!LM.realtime.connected) loadAlerts().catch(() => {}); }, 30000);
 </script>
 {% endblock %}

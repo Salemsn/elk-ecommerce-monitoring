@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from flask import current_app
 
 from ..extensions import db, es
+from .text_search import expand_query
 from .cache import cached
 
 SORTABLE = ["@timestamp", "level", "service", "category", "event_type", "http_status", "response_time_ms", "amount"]
@@ -38,7 +39,7 @@ def build_query(params, allowed_categories=None):
     if params.get("q"):
         must.append({
             "simple_query_string": {
-                "query": params["q"],
+                "query": expand_query(params["q"])[0],  # synonymes FR/EN + fautes de frappe
                 "fields": ["message", "order_id", "product_id", "product_name", "session_id", "user_id"],
                 "default_operator": "and",
                 "lenient": True,
@@ -87,6 +88,7 @@ def search_logs(params, user):
     cache_payload = {"q": query, "sort": sort_field, "order": order, "page": page, "size": size}
     data, from_cache = cached("search", cache_payload, current_app.config["CACHE_TTL_SEARCH"], compute)
     data["cached"] = from_cache
+    data["expansions"] = expand_query(params.get("q"))[1]
 
     has_criteria = any(params.get(k) for k in ("q", "level", "service", "category", "event_type",
                                                 "payment_method", "date_from", "date_to"))
