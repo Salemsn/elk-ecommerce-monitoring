@@ -336,3 +336,45 @@ def get_file(file_id):
     except (InvalidId, TypeError):
         return None
     return refresh_status(doc) if doc else None
+
+
+def get_file_doc(file_id):
+    try:
+        return db().files.find_one({"_id": ObjectId(file_id)})
+    except (InvalidId, TypeError):
+        return None
+
+
+def stream_snapshot(doc):
+    """État instantané de l'indexation d'un fichier, envoyé en continu par le WebSocket /ws/files/<id>.
+
+    - indexed : logs du fichier déjà présents dans Elasticsearch ;
+    - levels : répartition par niveau des logs déjà indexés ;
+    - timeline : histogramme des logs par date (la « forme » du fichier apparaît au fil de l'indexation).
+    """
+    idx = current_app.config["LOGS_INDEX_PATTERN"]
+    fid = str(doc["_id"])
+    try:
+        # L'index se rafraîchit toutes les 5 s : on force un rafraîchissement pour un affichage fluide
+        es().indices.refresh(index=idx)
+    except Exception:
+        pass
+    res = es().search(
+        index=idx, size=0, track_total_hits=True,
+        query={"term": {"file_id": fid}},
+        aggs={
+            "levels": {"terms": {"field": "level", "size": 5}},
+            "timeline": {"auto_date_histogram": {"field": "@timestamp", "buckets": 40,
+                                                 "time_zone": current_app.config["TIMEZONE"]},
+                         "aggs": {"errors": {"filter": {"terms": {"level": ["ERROR", "CRITICAL"]}}}}},
+        },
+    )
+    total = res.get("hits", {}).get("total", {})
+    aggs = res.get("aggregations", {})
+    return {
+        "indexed": total.get("value", 0) if isinstance(total, dict) else int(total or 0),
+        "expected": doc["expected_count"],
+        "levels": {b["key"]: b["doc_count"] for b in aggs.get("levels", {}).get("buckets", [])},
+        "timeline": [{"t": b["key"], "count": b["doc_count"], "errors": b.get("errors", {}).get("doc_count", 0)}
+                     for b in aggs.get("timeline", {}).get("buckets", [])],
+    }

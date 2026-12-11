@@ -128,3 +128,12 @@ a { color: var(--lm-accent); }
 
 .new-alert { animation: lm-flash 1s ease-in-out 3; }
 @keyframes lm-flash { 50% { background: #FDECEC; } }
+
+/* Streaming de l'indexation */
+.live-badge { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .6rem; border-radius: 20px;
+  background: #FDECEC; color: #B42318; font-size: .72rem; font-weight: 700; letter-spacing: .03em; }
+.live-badge.done { background: #E8F6EE; color: #1E8E5A; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #EB5757; animation: lm-pulse 1s infinite; }
+@keyframes lm-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.st-kpi { background: #F7F9FC; border-radius: 8px; padding: .5rem; height: 100%; }
+.st-kpi b { font-size: 1.05rem; }

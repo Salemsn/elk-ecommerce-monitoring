@@ -133,6 +133,13 @@ synonymes avant d'interroger Elasticsearch (`webapp/app/services/text_search.py`
 guillemets, les identifiants (ORD-100307) et les opérateurs (`|`, `-`, `*`) restent inchangés. La page Logs affiche
 les extensions appliquées.
 
+### Streaming de l'indexation
+
+Après un import (page Importation), un panneau « EN DIRECT » suit l'indexation par Logstash via le WebSocket
+`/ws/files/<id>` : toutes les ~0,8 s le serveur interroge Elasticsearch (nombre de logs du fichier, niveaux,
+histogramme par date) et pousse le résultat. Deux courbes se construisent en parallèle : la progression
+(logs indexés et débit en logs/s) et le contenu du fichier (logs par date, erreurs en rouge).
+
 ### Alertes et détection d'anomalies (Sprint 6)
 
 - **Worker** (`alert-worker`, fichier `webapp/worker.py`) : toutes les 60 s (`ALERT_CHECK_INTERVAL`), il évalue les règles actives,

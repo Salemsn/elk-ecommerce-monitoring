@@ -37,6 +37,31 @@
   </div></div>
 </div>
 
+<!-- Streaming de l'indexation (WebSocket /ws/files/<id>) -->
+<div class="lm-card mb-3 d-none" id="stream-card">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <h2 class="card-title m-0">Indexation en direct — <span id="st-name" class="fw-normal"></span></h2>
+    <span id="st-badge" class="live-badge"><span class="live-dot"></span> EN DIRECT</span>
+    <button type="button" class="btn-close ms-auto" id="st-close" title="Fermer"></button>
+  </div>
+  <div class="d-flex justify-content-between small mb-1"><span id="st-count">0 / 0 logs</span><b id="st-pct">0 %</b></div>
+  <div class="progress mb-3" style="height:12px"><div class="progress-bar progress-bar-striped progress-bar-animated" id="st-bar" style="width:0%"></div></div>
+  <div class="row g-2 mb-3 text-center small">
+    <div class="col-6 col-lg"><div class="st-kpi"><div class="text-muted">Débit actuel</div><b id="st-rate">—</b></div></div>
+    <div class="col-6 col-lg"><div class="st-kpi"><div class="text-muted">Débit maximal</div><b id="st-peak">—</b></div></div>
+    <div class="col-6 col-lg"><div class="st-kpi"><div class="text-muted">Durée</div><b id="st-time">0 s</b></div></div>
+    <div class="col-6 col-lg"><div class="st-kpi"><div class="text-muted">Erreurs (ERROR + CRITICAL)</div><b id="st-errors">0</b></div></div>
+    <div class="col-12 col-lg-4"><div class="st-kpi"><div class="text-muted">Niveaux indexés</div><div id="st-levels">—</div></div></div>
+  </div>
+  <div class="row g-3">
+    <div class="col-xl-6"><div class="small fw-semibold mb-1">Progression de l'indexation <span class="text-muted fw-normal">(temps écoulé)</span></div>
+      <div style="height:250px"><canvas id="st-progress"></canvas></div></div>
+    <div class="col-xl-6"><div class="small fw-semibold mb-1">Contenu du fichier <span class="text-muted fw-normal">(logs par date, au fil de l'indexation)</span></div>
+      <div style="height:250px"><canvas id="st-timeline"></canvas></div></div>
+  </div>
+  <div id="st-msg" class="mt-2"></div>
+</div>
+
 <div class="lm-card p-0">
   <div class="d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom">
     <h2 class="card-title m-0 me-auto">3. Fichiers importés</h2>
@@ -107,6 +132,7 @@ function upload(file, force = false) {
       document.getElementById("preview").className = "";
       document.getElementById("preview").innerHTML = previewTable(body.preview);
       loadFiles();
+      startStream(body.id, body.original_name, body.expected_count);
     } else if (xhr.status === 409) {
       showError(body.message, `<button class="btn btn-sm btn-warning mt-2" id="force">Réimporter quand même</button>`);
       document.getElementById("force").onclick = () => upload(file, true);
@@ -138,6 +164,7 @@ async function loadFiles() {
       <td title="${LM.esc(f.status_message)}">${LM.status(f.status)}</td>
       <td class="text-nowrap">${LM.num(f.logs_count)} / ${LM.num(f.expected_count)}${f.errors_count ? ` <span class="text-danger small">(${f.errors_count} err.)</span>` : ""}</td>
       <td class="text-end text-nowrap">
+        ${["pending", "processing"].includes(f.status) ? `<button class="btn btn-sm btn-outline-danger" data-live="${f.id}" data-name="${LM.esc(f.original_name)}" data-expected="${f.expected_count}" title="Suivre en direct"><i class="bi bi-broadcast"></i></button>` : ""}
         <button class="btn btn-sm btn-outline-secondary" data-detail="${f.id}"><i class="bi bi-info-circle"></i></button>
         <a class="btn btn-sm btn-outline-primary ${f.logs_count ? "" : "disabled"}" href="/logs?file_id=${f.id}"><i class="bi bi-search"></i> Logs</a>
       </td>
@@ -196,7 +223,92 @@ drop.addEventListener("drop", e => e.dataTransfer.files[0] && upload(e.dataTrans
 document.getElementById("status-filter").addEventListener("change", () => { filesPage = 1; loadFiles(); });
 document.getElementById("refresh").addEventListener("click", loadFiles);
 document.getElementById("files-pages").addEventListener("click", e => { const a = e.target.closest("[data-p]"); if (a) { e.preventDefault(); filesPage = Number(a.dataset.p); loadFiles(); } });
-document.getElementById("files").addEventListener("click", e => { const b = e.target.closest("[data-detail]"); if (b) showFile(b.dataset.detail); });
+document.getElementById("files").addEventListener("click", e => {
+  const b = e.target.closest("[data-detail]"); if (b) showFile(b.dataset.detail);
+  const l = e.target.closest("[data-live]"); if (l) startStream(l.dataset.live, l.dataset.name, +l.dataset.expected);
+});
+
+// ---------- Streaming de l'indexation ----------
+let streamWs = null, stProgress = null, stTimeline = null;
+function startStream(id, name, expected) {
+  if (streamWs) streamWs.close();
+  const card = document.getElementById("stream-card");
+  card.classList.remove("d-none");
+  card.scrollIntoView({ behavior: "smooth", block: "start" });
+  document.getElementById("st-name").textContent = name;
+  document.getElementById("st-msg").innerHTML = "";
+  setBadge(true);
+  document.getElementById("st-bar").className = "progress-bar progress-bar-striped progress-bar-animated";
+  updateCounts(0, expected);
+  if (stProgress) stProgress.destroy();
+  if (stTimeline) stTimeline.destroy();
+  stProgress = new Chart(document.getElementById("st-progress"), {
+    data: { labels: [], datasets: [
+      { type: "line", label: "Logs indexés", data: [], borderColor: LM.colors.accent, backgroundColor: "rgba(47,128,237,.12)",
+        fill: true, pointRadius: 0, tension: .25, yAxisID: "y" },
+      { type: "bar", label: "Débit (logs/s)", data: [], backgroundColor: "rgba(242,153,74,.55)", yAxisID: "y1" },
+    ] },
+    options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      scales: { x: { title: { display: true, text: "secondes" } }, y: { beginAtZero: true, suggestedMax: expected },
+                y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false } } } },
+  });
+  stTimeline = new Chart(document.getElementById("st-timeline"), {
+    type: "bar",
+    data: { labels: [], datasets: [
+      { label: "Logs normaux", data: [], backgroundColor: "rgba(39,174,96,.7)", stack: "s" },
+      { label: "Erreurs", data: [], backgroundColor: LM.colors.danger, stack: "s" },
+    ] },
+    options: { animation: { duration: 250 }, maintainAspectRatio: false, scales: { x: { stacked: true, ticks: { maxTicksLimit: 8 } }, y: { stacked: true, beginAtZero: true } } },
+  });
+  streamWs = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/files/${id}`);
+  streamWs.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (d.event === "progress") onProgress(d);
+    if (d.event === "done") { onDone(d); streamWs.close(); }
+  };
+  streamWs.onclose = e => { if (e.code === 1008) document.getElementById("st-msg").innerHTML = `<div class="alert alert-warning mb-0">${LM.esc(e.reason)}</div>`; };
+}
+function setBadge(live, text) {
+  const b = document.getElementById("st-badge");
+  b.className = live ? "live-badge" : "live-badge done";
+  b.innerHTML = live ? '<span class="live-dot"></span> EN DIRECT' : `<i class="bi bi-check-circle"></i> ${text || "TERMINÉ"}`;
+}
+function updateCounts(n, expected) {
+  const pct = expected ? Math.min(100, 100 * n / expected) : 0;
+  document.getElementById("st-count").textContent = `${LM.num(n)} / ${LM.num(expected)} logs indexés`;
+  document.getElementById("st-pct").textContent = LM.num(pct, 0) + " %";
+  document.getElementById("st-bar").style.width = pct + "%";
+}
+function onProgress(d) {
+  updateCounts(d.indexed, d.expected);
+  document.getElementById("st-rate").textContent = LM.num(Math.max(d.rate, 0), 0) + " logs/s";
+  document.getElementById("st-peak").textContent = LM.num(d.peak_rate, 0) + " logs/s";
+  document.getElementById("st-time").textContent = LM.num(d.elapsed, 1) + " s";
+  const errs = (d.levels.ERROR || 0) + (d.levels.CRITICAL || 0);
+  document.getElementById("st-errors").textContent = LM.num(errs);
+  document.getElementById("st-levels").innerHTML = Object.entries(d.levels).map(([k, v]) => `${LM.level(k)} ${LM.num(v)}`).join(" ") || "—";
+  stProgress.data.labels.push(d.elapsed.toFixed(1));
+  stProgress.data.datasets[0].data.push(d.indexed);
+  stProgress.data.datasets[1].data.push(Math.max(d.rate, 0));
+  stProgress.update("none");
+  const fmt = d.timeline.length > 1 && d.timeline[d.timeline.length - 1].t - d.timeline[0].t > 2 * 86400000
+    ? { day: "2-digit", month: "2-digit" } : { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };
+  stTimeline.data.labels = d.timeline.map(b => new Date(b.t).toLocaleString("fr-FR", fmt));
+  stTimeline.data.datasets[0].data = d.timeline.map(b => b.count - b.errors);
+  stTimeline.data.datasets[1].data = d.timeline.map(b => b.errors);
+  stTimeline.update();
+}
+function onDone(d) {
+  setBadge(false, d.status === "indexed" ? "TERMINÉ" : d.status.toUpperCase());
+  document.getElementById("st-bar").className = "progress-bar " + (d.status === "indexed" ? "bg-success" : "bg-warning");
+  document.getElementById("st-msg").innerHTML = `<div class="alert alert-success mb-0 small"><i class="bi bi-check-circle"></i>
+    ${LM.num(d.indexed)} logs indexés en ${LM.num(d.elapsed, 1)} s (${LM.num(d.avg_rate, 0)} logs/s en moyenne) — ${LM.esc(d.message)}</div>`;
+  loadFiles();
+}
+document.getElementById("st-close").addEventListener("click", () => {
+  if (streamWs) streamWs.close();
+  document.getElementById("stream-card").classList.add("d-none");
+});
 loadFiles().catch(e => LM.toast(e.message, "danger"));
 </script>
 {% endblock %}

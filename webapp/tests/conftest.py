@@ -135,3 +135,18 @@ def client_user(app):
     c = app.test_client()
     assert login(c, "client@test.tn", "Client@2026").status_code == 200
     return c
+
+
+@pytest.fixture
+def live_http(app):
+    """Serveur HTTP réel (thread) pour tester les WebSockets."""
+    import threading
+    from werkzeug.serving import make_server
+    server = make_server("127.0.0.1", 0, app, threaded=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+def cookie_header(client):
+    return "; ".join(f"{c.key}={c.value}" for c in client._cookies.values())
