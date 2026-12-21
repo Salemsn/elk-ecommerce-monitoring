@@ -137,3 +137,8 @@ a { color: var(--lm-accent); }
 @keyframes lm-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 .st-kpi { background: #F7F9FC; border-radius: 8px; padding: .5rem; height: 100%; }
 .st-kpi b { font-size: 1.05rem; }
+
+/* Requêtes MongoDB */
+.coll-card { padding: .7rem 1rem; border: 2px solid transparent; transition: border-color .15s; }
+.coll-card:hover { border-color: #CFE0FB; }
+.coll-card.active { border-color: var(--lm-accent); background: #F3F8FF; }

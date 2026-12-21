@@ -133,6 +133,14 @@ synonymes avant d'interroger Elasticsearch (`webapp/app/services/text_search.py`
 guillemets, les identifiants (ORD-100307) et les opérateurs (`|`, `-`, `*`) restent inchangés. La page Logs affiche
 les extensions appliquées.
 
+### Requêtes MongoDB (Outils → MongoDB)
+
+Page d'administration pour interroger en lecture seule les collections `files` (avec les métadonnées des imports),
+`users`, `search_history`, `alerts` et `alert_rules` : recherche simple (mots cherchés dans les champs principaux)
+ou filtre MongoDB en syntaxe mongosh (`{ "metadata.error_rate": { $gt: 2 } }`, `ISODate(...)`), tri, limite,
+projection et regroupement (`$group`). La commande mongosh équivalente est affichée. API : `POST /api/v1/mongo/query`.
+Sécurité : administrateur uniquement, liste blanche de collections, `$where`/`$function` interdits, mots de passe jamais renvoyés.
+
 ### Streaming de l'indexation
 
 Après un import (page Importation), un panneau « EN DIRECT » suit l'indexation par Logstash via le WebSocket

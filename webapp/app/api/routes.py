@@ -11,11 +11,12 @@ from ..security import admin_required, login_required_api
 from ..services import alerts as alerts_svc
 from ..services import anomalies as anomalies_svc
 from ..services import files as files_svc
+from ..services import mongo_explorer
 from ..services import search as search_svc
 from ..services import stats as stats_svc
 from ..services import users as users_svc
 from ..services.cache import invalidate
-from .schemas import (AbandonmentSchema, AlertListSchema, AlertQuerySchema, AlertRuleCreateSchema, AlertRuleSchema,
+from .schemas import (MongoQuerySchema, MongoResultSchema, AbandonmentSchema, AlertListSchema, AlertQuerySchema, AlertRuleCreateSchema, AlertRuleSchema,
                       AlertRuleUpdateSchema, AlertSchema, AnomalyQuerySchema, AnomalyResultSchema, CheckReportSchema,
                       ErrorsQuerySchema, ErrorsSchema, RuleTestSchema, BreakdownSchema, BusinessQuerySchema, BusinessSchema, FileListQuerySchema, FilePageSchema, FileSchema, HistorySchema,
                       LogPageSchema, LogQuerySchema, LogSchema, LoginSchema, SummarySchema, TimelineQuerySchema,
@@ -37,6 +38,8 @@ users_blp = Blueprint("Utilisateurs", __name__, url_prefix=f"{PREFIX}/users",
                       description="Gestion des comptes clients (US02) — admin")
 alerts_blp = Blueprint("Alertes", __name__, url_prefix=f"{PREFIX}/alerts",
                        description="Règles d'alerte, alertes déclenchées et acquittement (US08, module G) — admin")
+mongo_blp = Blueprint("MongoDB", __name__, url_prefix=f"{PREFIX}/mongo",
+                      description="Requêtes de recherche en lecture seule sur les collections MongoDB — admin")
 history_blp = Blueprint("Historique", __name__, url_prefix=f"{PREFIX}/search-history",
                         description="Historique des recherches de l'utilisateur connecté")
 
@@ -349,6 +352,29 @@ class AlertRuleTest(MethodView):
             _alert_error(exc)
 
 
+# =============================== MongoDB ===============================
+@mongo_blp.route("/collections")
+class MongoCollections(MethodView):
+    @admin_required
+    def get(self):
+        """Collections consultables, nombre de documents et champs disponibles"""
+        return mongo_explorer.collections_overview()
+
+
+@mongo_blp.route("/query")
+class MongoQuery(MethodView):
+    @admin_required
+    @mongo_blp.arguments(MongoQuerySchema)
+    @mongo_blp.response(200, MongoResultSchema)
+    def post(self, q):
+        """Exécuter une recherche (texte simple ou filtre MongoDB), avec regroupement facultatif"""
+        try:
+            return mongo_explorer.run_query(q["collection"], q["mode"], q["text"], q["filter"], q["projection"],
+                                            q["sort_field"], q["sort_order"], q["limit"], q["group_by"])
+        except mongo_explorer.QueryError as exc:
+            abort(400, message=str(exc))
+
+
 # =============================== Utilisateurs ===============================
 @users_blp.route("")
 class Users(MethodView):
@@ -393,4 +419,4 @@ class History(MethodView):
         return search_svc.list_history(current_user)
 
 
-ALL_BLUEPRINTS = [auth_blp, logs_blp, files_blp, stats_blp, alerts_blp, users_blp, history_blp]
+ALL_BLUEPRINTS = [auth_blp, logs_blp, files_blp, stats_blp, alerts_blp, mongo_blp, users_blp, history_blp]

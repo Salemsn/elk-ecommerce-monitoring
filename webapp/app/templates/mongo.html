@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block title %}Requêtes MongoDB{% endblock %}
+{% block content %}
+<div class="mb-3">
+  <div class="lm-crumb">Accueil / Outils / MongoDB</div>
+  <h1 class="lm-page-title">Requêtes MongoDB</h1>
+  <div class="text-muted small">Recherche en lecture seule dans les collections de la base <span class="mono">log_monitoring</span> : fichiers importés et leurs métadonnées, comptes, historique, alertes.</div>
+</div>
+
+<div class="row g-2 mb-3" id="collections"></div>
+
+<form class="lm-card mb-3" id="qform" autocomplete="off">
+  <ul class="nav nav-tabs lm-tabs mb-3">
+    <li class="nav-item"><button type="button" class="nav-link active" data-mode="text"><i class="bi bi-search"></i> Recherche simple</button></li>
+    <li class="nav-item"><button type="button" class="nav-link" data-mode="json"><i class="bi bi-braces"></i> Filtre MongoDB</button></li>
+  </ul>
+  <div id="m-text">
+    <div class="input-group input-group-lg">
+      <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+      <input class="form-control" name="text" id="text" placeholder="ex. csv indexed, admin@ecommerce.tn, timeout…">
+    </div>
+    <div class="small text-muted mt-1" id="text-help"></div>
+  </div>
+  <div id="m-json" class="d-none">
+    <textarea class="form-control mono" name="filter" id="filter" rows="3" placeholder='{ status: "indexed", size_bytes: { $gt: 1000000 } }'></textarea>
+    <div class="small text-muted mt-1">Syntaxe mongosh acceptée : <span class="mono">{ champ: "valeur" }</span>, opérateurs <span class="mono">$gt $gte $lt $in $regex $exists</span>, champs imbriqués <span class="mono">"metadata.error_rate"</span>, <span class="mono">ISODate("2026-12-01")</span>. Ctrl + Entrée pour exécuter.</div>
+  </div>
+
+  <div class="row g-2 align-items-end mt-2">
+    <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Exemples de requêtes</label>
+      <select class="form-select" id="examples"><option value="">— choisir un exemple —</option></select></div>
+    <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1">Trier par</label>
+      <select class="form-select" name="sort_field" id="sort_field"></select></div>
+    <div class="col-6 col-md-1" style="min-width:120px"><label class="form-label small fw-semibold mb-1">Ordre</label>
+      <select class="form-select" name="sort_order"><option value="-1">↓ Décr.</option><option value="1">↑ Croiss.</option></select></div>
+    <div class="col-6 col-md-1"><label class="form-label small fw-semibold mb-1">Limite</label>
+      <input class="form-control" type="number" name="limit" value="50" min="1" max="200"></div>
+    <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1">Regrouper par</label>
+      <select class="form-select" name="group_by" id="group_by"></select></div>
+    <div class="col-md-2"><button class="btn btn-primary w-100" type="submit"><span class="spinner-border spinner-border-sm lm-spinner me-1"></span><i class="bi bi-play-fill"></i> Exécuter</button></div>
+  </div>
+  <details class="mt-2 small"><summary class="text-muted">Projection (champs à afficher)</summary>
+    <input class="form-control form-control-sm mono mt-1" name="projection" placeholder="{ original_name: 1, status: 1, size_bytes: 1 }"></details>
+</form>
+
+<div class="lm-card p-0 d-none" id="result-card">
+  <div class="d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom">
+    <div id="summary" class="small"></div>
+    <div class="btn-group btn-group-sm ms-auto" id="view">
+      <button class="btn btn-outline-secondary active" data-view="table"><i class="bi bi-table"></i> Tableau</button>
+      <button class="btn btn-outline-secondary" data-view="json"><i class="bi bi-braces"></i> JSON</button>
+    </div>
+  </div>
+  <div class="px-3 py-2 border-bottom bg-light d-flex align-items-start gap-2">
+    <span class="small text-muted text-nowrap pt-1">mongosh :</span>
+    <code class="mono small flex-grow-1 text-break" id="command"></code>
+    <button class="btn btn-sm btn-outline-secondary" id="copy" title="Copier"><i class="bi bi-clipboard"></i></button>
+  </div>
+  <div id="groups" class="p-3 d-none"><div style="height:260px"><canvas id="gchart"></canvas></div></div>
+  <div id="out" class="table-responsive"></div>
+</div>
+
+<div class="modal fade" id="doc" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title">Document</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><pre class="mono small bg-light p-3 rounded mb-0" id="doc-json"></pre></div>
+</div></div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const form = document.getElementById("qform");
+const docModal = new bootstrap.Modal(document.getElementById("doc"));
+let mode = "text", current = "files", meta = {}, last = null, view = "table", gchart = null;
+
+const EXAMPLES = {
+  files: [
+    ["Fichiers indexés", '{ status: "indexed" }'],
+    ["Fichiers de plus de 1 Mo", "{ size_bytes: { $gt: 1000000 } }"],
+    ["Imports au format JSON", '{ format: "json" }'],
+    ["Taux d'erreurs supérieur à 2 %", '{ "metadata.error_rate": { $gt: 2 } }'],
+    ["Fichiers contenant des logs de sécurité", '{ "metadata.categories.securite": { $gt: 0 } }'],
+    ["Fichiers avec plus de 10 commandes", '{ "metadata.orders": { $gt: 10 } }'],
+    ["Réimports (même contenu)", '{ "upload.reimport": true }'],
+    ["Importés depuis le 1er décembre", '{ uploaded_at: { $gte: ISODate("2026-12-01T00:00:00Z") } }'],
+    ["Nombre de fichiers par format", "{}", "format"],
+    ["Nombre de fichiers par statut", "{}", "status"],
+  ],
+  users: [
+    ["Clients actifs", '{ role: "client", is_active: true }'],
+    ["Comptes autorisés sur « securite »", '{ allowed_categories: "securite" }'],
+    ["Comptes par rôle", "{}", "role"],
+  ],
+  search_history: [
+    ["Recherches contenant « timeout »", '{ query: { $regex: "timeout", $options: "i" } }'],
+    ["Recherches sans résultat", "{ results_count: 0 }"],
+    ["Recherches avec filtre de niveau", '{ "filters.level": { $exists: true } }'],
+    ["Recherches les plus fréquentes", "{}", "query"],
+  ],
+  alerts: [
+    ["Alertes critiques non acquittées", '{ severity: "critical", acknowledged: false }'],
+    ["Alertes de type anomalie", '{ type: "anomaly" }'],
+    ["Alertes par règle", "{}", "rule_name"],
+  ],
+  alert_rules: [
+    ["Règles actives", "{ enabled: true }"],
+    ["Règles de détection d'anomalies", '{ type: "anomaly" }'],
+    ["Règles par gravité", "{}", "severity"],
+  ],
+};
+
+function fmt(v) {
+  if (v === null || v === undefined) return '<span class="text-muted">—</span>';
+  if (typeof v === "object") {
+    if (v.$oid) return `<span class="mono small text-muted">…${v.$oid.slice(-6)}</span>`;
+    if (v.$date) return LM.date(v.$date);
+    if (Array.isArray(v)) return v.length <= 3 && v.every(x => typeof x !== "object")
+      ? v.map(x => `<span class="chip">${LM.esc(x)}</span>`).join(" ") : `<span class="text-muted">[${v.length}]</span>`;
+    return `<span class="text-muted" title="${LM.esc(JSON.stringify(v))}">{…}</span>`;
+  }
+  if (typeof v === "boolean") return v ? '<i class="bi bi-check-lg text-success"></i>' : '<i class="bi bi-x-lg text-muted"></i>';
+  return LM.esc(typeof v === "number" ? LM.num(v, Number.isInteger(v) ? 0 : 2) : v);
+}
+
+function renderResults() {
+  const out = document.getElementById("out");
+  if (!last) return;
+  if (last.groups) { out.innerHTML = groupTable(); return; }
+  if (!last.results.length) { out.innerHTML = '<div class="lm-empty"><i class="bi bi-inbox fs-3 d-block mb-2"></i>Aucun document ne correspond.</div>'; return; }
+  if (view === "json") { out.innerHTML = `<pre class="mono small p-3 mb-0">${LM.esc(JSON.stringify(last.results, null, 2))}</pre>`; return; }
+  const cols = [...new Set(last.results.flatMap(d => Object.keys(d)))].filter(c => c !== "_id").slice(0, 9);
+  out.innerHTML = `<table class="table lm-table table-hover mb-0"><thead><tr><th>_id</th>${cols.map(c => `<th>${LM.esc(c)}</th>`).join("")}</tr></thead>
+    <tbody>${last.results.map((d, i) => `<tr data-i="${i}" style="cursor:pointer">${["_id", ...cols].map(c => `<td class="text-nowrap" style="max-width:260px;overflow:hidden;text-overflow:ellipsis">${fmt(d[c])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+function groupTable() {
+  const g = last.groups, total = g.reduce((s, x) => s + x.n, 0) || 1;
+  return `<table class="table lm-table mb-0"><thead><tr><th>Valeur</th><th class="text-end">Documents</th><th>Part</th></tr></thead><tbody>
+    ${g.map(x => `<tr><td>${fmt(x._id)}</td><td class="text-end"><b>${LM.num(x.n)}</b></td><td style="min-width:160px"><div class="progress" style="height:6px"><div class="progress-bar" style="width:${100 * x.n / total}%"></div></div></td></tr>`).join("")}</tbody></table>`;
+}
+
+async function run() {
+  const fd = new FormData(form);
+  const body = { collection: current, mode, text: fd.get("text") || "", filter: fd.get("filter") || "", projection: fd.get("projection") || "",
+                 sort_field: fd.get("sort_field") || null, sort_order: +fd.get("sort_order"), limit: +fd.get("limit") || 50,
+                 group_by: fd.get("group_by") || null };
+  form.classList.add("loading");
+  try {
+    last = await LM.api("/api/v1/mongo/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    document.getElementById("result-card").classList.remove("d-none");
+    document.getElementById("summary").innerHTML = last.groups
+      ? `<b>${LM.num(last.total)}</b> document(s) regroupés en <b>${last.groups.length}</b> valeur(s) de <span class="mono">${LM.esc(body.group_by)}</span> · ${last.took_ms} ms`
+      : `<b>${LM.num(last.total)}</b> document(s) trouvé(s) dans <span class="mono">${current}</span> · ${LM.num(last.returned)} affiché(s) · ${last.took_ms} ms`;
+    document.getElementById("command").textContent = last.command;
+    document.getElementById("view").classList.toggle("d-none", !!last.groups);
+    const gbox = document.getElementById("groups");
+    gbox.classList.toggle("d-none", !last.groups);
+    if (gchart) { gchart.destroy(); gchart = null; }
+    if (last.groups) gchart = new Chart(document.getElementById("gchart"), { type: "bar",
+      data: { labels: last.groups.map(x => x._id === null ? "(vide)" : (x._id.$date ? LM.date(x._id.$date, false) : String(x._id))),
+              datasets: [{ label: "Documents", data: last.groups.map(x => x.n), backgroundColor: LM.colors.accent, borderRadius: 4 }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } } });
+    renderResults();
+  } catch (e) {
+    LM.toast(e.message, "danger");
+  } finally { form.classList.remove("loading"); }
+}
+
+function selectCollection(name) {
+  current = name;
+  document.querySelectorAll("[data-coll]").forEach(c => c.classList.toggle("active", c.dataset.coll === name));
+  const m = meta[name];
+  document.getElementById("text-help").innerHTML = `Mots cherchés dans : ${m.text_fields.map(f => `<span class="mono">${f}</span>`).join(", ")} (sans tenir compte des majuscules ; tous les mots doivent être présents).`;
+  const opts = m.fields.map(f => `<option${f === m.default_sort ? " selected" : ""}>${f}</option>`).join("");
+  document.getElementById("sort_field").innerHTML = opts || `<option>${m.default_sort}</option>`;
+  document.getElementById("group_by").innerHTML = '<option value="">—</option>' + m.fields.filter(f => f !== "_id").map(f => `<option>${f}</option>`).join("");
+  document.getElementById("examples").innerHTML = '<option value="">— choisir un exemple —</option>' +
+    (EXAMPLES[name] || []).map(([label], i) => `<option value="${i}">${LM.esc(label)}</option>`).join("");
+  run();
+}
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("active", b.dataset.mode === m));
+  document.getElementById("m-text").classList.toggle("d-none", m !== "text");
+  document.getElementById("m-json").classList.toggle("d-none", m !== "json");
+}
+
+document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+document.getElementById("examples").addEventListener("change", e => {
+  const ex = (EXAMPLES[current] || [])[e.target.value]; if (!ex) return;
+  setMode("json"); document.getElementById("filter").value = ex[1];
+  document.getElementById("group_by").value = ex[2] || ""; run();
+});
+form.addEventListener("submit", e => { e.preventDefault(); run(); });
+document.getElementById("filter").addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); run(); } });
+document.getElementById("view").addEventListener("click", e => {
+  const b = e.target.closest("[data-view]"); if (!b) return; e.preventDefault();
+  view = b.dataset.view; document.querySelectorAll("#view .btn").forEach(x => x.classList.toggle("active", x === b)); renderResults();
+});
+document.getElementById("out").addEventListener("click", e => {
+  const tr = e.target.closest("[data-i]"); if (!tr) return;
+  document.getElementById("doc-json").textContent = JSON.stringify(last.results[tr.dataset.i], null, 2); docModal.show();
+});
+document.getElementById("copy").addEventListener("click", e => {
+  e.preventDefault(); navigator.clipboard.writeText(document.getElementById("command").textContent).then(() => LM.toast("Commande copiée."));
+});
+
+LM.api("/api/v1/mongo/collections").then(list => {
+  list.forEach(c => meta[c.name] = c);
+  document.getElementById("collections").innerHTML = list.map(c => `
+    <div class="col-6 col-lg"><a href="#" class="lm-card d-block text-decoration-none coll-card" data-coll="${c.name}">
+      <div class="small text-muted">${LM.esc(c.label)}</div>
+      <div class="d-flex align-items-baseline gap-2"><b class="fs-4 text-dark">${LM.num(c.count)}</b><span class="mono small text-muted">${c.name}</span></div></a></div>`).join("");
+  document.querySelectorAll("[data-coll]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); selectCollection(a.dataset.coll); }));
+  selectCollection("files");
+}).catch(e => LM.toast(e.message, "danger"));
+</script>
+{% endblock %}

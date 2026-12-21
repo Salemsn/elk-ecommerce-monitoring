@@ -120,6 +120,13 @@ def kibana():
                            full_url=f"{view}?{period}")
 
 
+@web_bp.route("/mongo")
+@admin_page
+def mongo():
+    """Requêtes de recherche sur les collections MongoDB (lecture seule)."""
+    return render_template("mongo.html")
+
+
 @web_bp.route("/abandons")
 @login_required
 def abandons():

@@ -406,3 +406,29 @@ class AbandonmentSchema(Schema):
     products = fields.List(fields.Dict())
     countries = fields.List(fields.Dict())
     cached = fields.Bool()
+
+
+# ---------- Requêtes MongoDB (lecture seule) ----------
+class MongoQuerySchema(Schema):
+    collection = fields.Str(required=True, validate=validate.OneOf(
+        ["files", "users", "search_history", "alerts", "alert_rules"]), metadata={"example": "files"})
+    mode = fields.Str(load_default="text", validate=validate.OneOf(["text", "json"]),
+                      metadata={"description": "text = recherche simple ; json = filtre MongoDB"})
+    text = fields.Str(load_default="", metadata={"example": "csv indexed"})
+    filter = fields.Str(load_default="", metadata={"example": '{ status: "indexed", size_bytes: { $gt: 1000000 } }'})
+    projection = fields.Str(load_default="", metadata={"example": "{ original_name: 1, status: 1 }"})
+    sort_field = fields.Str(load_default=None, allow_none=True)
+    sort_order = fields.Int(load_default=-1, validate=validate.OneOf([-1, 1]))
+    limit = fields.Int(load_default=50, validate=validate.Range(1, 200))
+    group_by = fields.Str(load_default=None, allow_none=True, metadata={"example": "status"})
+
+
+class MongoResultSchema(Schema):
+    collection = fields.Str()
+    filter = fields.Raw()
+    total = fields.Int(metadata={"description": "Documents correspondant au filtre"})
+    returned = fields.Int()
+    took_ms = fields.Float()
+    command = fields.Str(metadata={"description": "Commande mongosh équivalente"})
+    results = fields.List(fields.Raw())
+    groups = fields.List(fields.Raw(), allow_none=True)
